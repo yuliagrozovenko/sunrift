@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover,user-scalable=no"
+    />
+    <title>Солнечный разлом</title>
+    <link rel="icon" href="data:," />
+    <!-- platform -->
+  </head>
+  <body>
+    <main id="game">
+      <canvas id="scene" aria-label="Арена"></canvas>
+      <div id="vignette"></div>
+      <header>
+        <button id="menu" aria-label="Пауза">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4">
+            <path d="M7 3v18M17 3v18" />
+          </svg>
+        </button>
+        <div><small id="zone"></small><b id="stage"></b></div>
+        <div class="counter"><small id="wave"></small><b id="left"></b></div>
+      </header>
+      <section id="splash">
+        <h1>Солнечный<br /><span>разлом</span></h1>
+        <div class="launch">
+          <button id="go" disabled>В бой <span>»</span></button>
+          <p id="controls"></p>
+        </div>
+      </section>
+      <div id="hud" hidden>
+        <canvas id="radar" width="228" height="228"></canvas>
+        <div id="boss" hidden>
+          <span>Титан</span><i><em></em></i>
+        </div>
+        <div id="aim"></div>
+        <div id="note"></div>
+        <div id="life">
+          <span>✚</span><b id="hp"></b><i><em id="bar"></em></i>
+        </div>
+        <div id="power"></div>
+        <button id="pulse"><span>✷</span> <b id="cd"></b></button>
+        <button id="dash" type="button">Рывок</button>
+        <div id="stick"><i></i></div>
+      </div>
+    </main>
+    <dialog id="modal"></dialog>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

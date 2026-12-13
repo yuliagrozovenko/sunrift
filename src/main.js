@@ -1,0 +1,280 @@
+import './style.css'
+import { $, session } from './session.js'
+import { clamp } from './campaign.js'
+import { chapters, arena, step } from './game.js'
+import { scene } from './scene.js'
+const options = {
+  title: 'Солнечный разлом',
+  map: 'Выбор арены',
+  chapters,
+  next: 'Следующая арена',
+  final: 'Разлом запечатан',
+  success: 'Арена зачищена',
+  loss: 'Стражи победили',
+  shop: 'Кристаллы',
+  coin: 'оск.',
+  skinLabel: 'Цвет луча',
+  skins: ['Лазурит', 'Рубин', 'Аметист', 'Нефрит', 'Сердце солнца'],
+  colors: ['#18dcff', '#ff135a', '#bf56ff', '#14ffac', '#ffb900'],
+  help: '<p>Переживите все волны. Стражи отмечены на радаре красным, бонусы зелёным. Двигайтесь, чтобы избегать красных сфер. На аренах с бурей покиньте красный круг за две секунды.</p><p>Ходьба на WASD или ↑ ↓. Поворот мышью или ← →. Удерживайте левую кнопку или пробел для атаки. Если захват мыши недоступен, ведите мышью с зажатой кнопкой.</p><p>На телефоне слева джойстик. Ведите пальцем по арене для обзора. Кристалл атакует сам, когда цель в прицеле.</p><p>Shift или «Рывок» на мгновение защищает от урона. Клавиша Q или ✷ отбрасывает врагов и гасит сферы. Крест лечит, ромб даёт усиление на 6 секунд. Сохраните 65 здоровья и действуйте быстро для дополнительных звёзд.</p>',
+}
+const touch = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 0
+$('game').classList.toggle('touch', touch)
+const canvas = $('scene')
+let renderer
+try {
+  renderer = await scene(canvas, options.colors)
+} catch (err) {
+  $('splash').innerHTML = '<div class="launch">Нужен браузер с поддержкой WebGL 2</div>'
+  throw err
+}
+const app = await session(options)
+let state,
+  ready,
+  drag,
+  move,
+  locked = false,
+  fire = false,
+  pulse = false,
+  dash = false,
+  last = 0,
+  bank = 0,
+  noteEnd = 0
+const keys = new Set()
+function load(level) {
+  state = arena(level)
+  ready = true
+  bank = noteEnd = 0
+  renderer.reset(state)
+  $('zone').textContent = chapters[Math.floor((level - 1) / 16)]
+  $('stage').textContent = 'Арена ' + String(level).padStart(2, '0') + (state.storm ? ' · Буря' : '')
+  $('controls').textContent = touch
+    ? 'Джойстик слева · Обзор пальцем · Автоатака'
+    : 'WASD — движение  ·  Мышь — обзор и атака  ·  Q — импульс'
+  $('hud').hidden = true
+  $('splash').hidden = false
+  $('go').disabled = false
+  $('note').textContent = ''
+  update()
+  renderer.draw(state, app.skin, 0, true)
+}
+function lock() {
+  if (!touch && canvas.requestPointerLock && !document.pointerLockElement) {
+    try {
+      canvas.requestPointerLock()?.catch(() => {})
+    } catch {}
+  }
+}
+function start() {
+  if (!ready || $('modal').open) return
+  ready = false
+  $('hud').hidden = false
+  $('splash').hidden = true
+  app.start()
+  lock()
+  app.beep(53, 0.33, 'triangle', 0.11)
+}
+function focus(on) {
+  if (on) return
+  keys.clear()
+  drag = move = null
+  fire = pulse = dash = false
+  $('stick').firstChild.style.transform = ''
+  if (document.pointerLockElement === canvas) document.exitPointerLock()
+}
+$('go').onclick = start
+document.addEventListener('pointerlockchange', () => {
+  const was = locked
+  locked = document.pointerLockElement === canvas
+  if (was && !locked && app.active) app.menu()
+})
+addEventListener('keydown', (e) => {
+  if (e.repeat || $('modal').open) return
+  if (ready && ['Space', 'Enter'].includes(e.code)) {
+    e.preventDefault()
+    start()
+    return
+  }
+  if (!app.active) return
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
+  keys.add(e.code)
+  if (e.code === 'KeyQ') pulse = true
+  if (e.code.startsWith('Shift')) dash = true
+})
+addEventListener('keyup', (e) => keys.delete(e.code))
+function look(dx, dy, scale) {
+  const h = state.hero
+  h.yaw += dx * scale
+  h.pitch = clamp(h.pitch - dy * scale * 0.67, -0.59, 0.66)
+}
+document.addEventListener('mousemove', (e) => {
+  if (locked && app.active) look(e.movementX, e.movementY, 0.0028)
+})
+canvas.onpointerdown = (e) => {
+  if (!app.active) return
+  if (e.pointerType === 'mouse') {
+    fire = true
+    lock()
+  }
+  if (!locked) {
+    canvas.setPointerCapture(e.pointerId)
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+  }
+}
+canvas.onpointermove = (e) => {
+  if (!locked && drag?.id === e.pointerId && app.active) {
+    look(e.clientX - drag.x, e.clientY - drag.y, touch ? 0.008 : 0.005)
+    drag.x = e.clientX
+    drag.y = e.clientY
+  }
+}
+function release(e) {
+  if (drag?.id === e.pointerId) drag = null
+  if (e.pointerType === 'mouse') fire = false
+}
+window.addEventListener('pointerup', release)
+window.addEventListener('pointercancel', release)
+const stick = $('stick')
+function steer(e) {
+  if (move?.id !== e.pointerId) return
+  const b = stick.getBoundingClientRect()
+  const x = e.clientX - b.x - b.width * 0.5,
+    y = e.clientY - b.y - b.height * 0.5
+  const r = b.width * 0.31,
+    d = Math.max(r, Math.hypot(x, y))
+  move.x = x / d
+  move.y = y / d
+  stick.firstChild.style.transform = `translate(${move.x * r}px,${move.y * r}px)`
+}
+stick.onpointerdown = (e) => {
+  stick.setPointerCapture(e.pointerId)
+  move = { id: e.pointerId }
+  steer(e)
+}
+stick.onpointermove = steer
+stick.onlostpointercapture = () => {
+  move = null
+  stick.firstChild.style.transform = ''
+}
+$('dash').onclick = () => (dash = true)
+$('pulse').onclick = () => (pulse = true)
+function emit(kind, e) {
+  renderer.emit(state, kind, e)
+  const tones = {
+    dash: 66,
+    storm: 54,
+    hurt: 36,
+    burst: 64,
+    light: 84,
+    pulse: 44,
+    heal: 79,
+    power: 77,
+    wave: 49,
+    orb: 45,
+    next: 69,
+  }
+  app.beep(
+    tones[kind],
+    kind === 'light' ? 0.075 : 0.28,
+    kind === 'hurt' ? 'sawtooth' : 'triangle',
+    kind === 'light' ? 0.028 : 0.076
+  )
+  const text = {
+    storm: 'Выйдите из круга',
+    next: 'Новая волна',
+    heal: 'Лечение',
+    power: 'Сила солнца',
+    pulse: 'Импульс',
+  }
+  if (text[kind]) {
+    $('note').textContent = text[kind]
+    noteEnd = state.elapsed + 1
+  }
+}
+const ctx = $('radar').getContext('2d')
+function radar(s) {
+  const h = s.hero
+  ctx.setTransform(2, 0, 0, 2, 114, 114)
+  ctx.clearRect(-57, -57, 114, 114)
+  function dot(x, y, r, color) {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  dot(0, 0, 55, '#1c1029b5')
+  ctx.strokeStyle = '#ffefb9a1'
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  ctx.fillStyle = '#ffec9933'
+  ctx.beginPath()
+  ctx.moveTo(-34, -37)
+  ctx.lineTo(0, 0)
+  ctx.lineTo(34, -37)
+  ctx.fill()
+  const c = Math.cos(h.yaw),
+    b = Math.sin(h.yaw)
+  for (const p of [...s.enemies, ...s.gifts]) {
+    const x = p.x - h.x,
+      z = p.z - h.z,
+      v = Math.min(2.4, 49 / Math.hypot(x, z))
+    dot((x * c + z * b) * v, (-x * b + z * c) * v, p.type === 'titan' ? 6 : 3.4, p.hp ? '#ff604c' : '#53ffb0')
+  }
+  dot(0, 0, 4, '#ffec73')
+}
+function update() {
+  const s = state
+  const boss = s.enemies.find((e) => e.type === 'titan')
+  $('boss').hidden = !boss
+  if (boss) {
+    $('boss').querySelector('em').style.width = (boss.hp / boss.max) * 100 + '%'
+    $('boss').querySelector('span').textContent = boss.hp * 2 <= boss.max ? 'Ярость титана' : 'Титан'
+  }
+  $('dash').textContent = s.dash ? 'Рывок · ' + Math.ceil(s.dash) + ' с' : touch ? 'Рывок' : 'Shift · Рывок'
+  $('dash').classList.toggle('charging', !!s.dash)
+  $('wave').textContent = 'Волна ' + s.wave + ' / ' + s.waves
+  $('left').textContent = 'Врагов ' + s.enemies.length
+  $('hp').textContent = s.hp
+  $('bar').style.width = s.hp + '%'
+  $('power').textContent = s.power ? 'Сила ×2 · ' + Math.ceil(s.power) : ''
+  $('cd').textContent = s.pulse ? Math.ceil(s.pulse) + ' с' : touch ? 'Импульс' : 'Q · Импульс'
+  $('aim').classList.toggle('hit', s.hit > 0)
+  $('vignette').style.boxShadow = s.hurt ? 'inset 0 0 14vmin 7vmin rgba(219,18,42,' + s.hurt * 1.6 + ')' : ''
+  if (s.elapsed > noteEnd) $('note').textContent = ''
+  radar(s)
+}
+function axis(a, b) {
+  return Number(keys.has(a)) - Number(keys.has(b))
+}
+let lastDraw = 0
+function frame(now) {
+  const dt = Math.min(0.09, (now - last) / 1000)
+  last = now
+  if (app.active) {
+    const input = {
+      forward: axis('KeyW', 'KeyS') + axis('ArrowUp', 'ArrowDown') - (move?.y || 0),
+      right: axis('KeyD', 'KeyA') + (move?.x || 0),
+      turn: axis('ArrowRight', 'ArrowLeft'),
+      fire: fire || keys.has('Space'),
+      pulse,
+      dash,
+      assist: touch,
+    }
+    bank += dt
+    while (bank >= 1 / 90) {
+      step(state, input, 1 / 90, emit)
+      bank -= 1 / 90
+      pulse = dash = false
+      input.pulse = input.dash = false
+    }
+    update()
+    if (state.result) app.finish(state.result.stars, state.result.text)
+  }
+  if (!document.hidden && (app.active || (ready && !$('modal').open && now - lastDraw > 50))) {
+    renderer.draw(state, app.skin, ready ? now * 0.001 : state.elapsed, ready)
+    lastDraw = now
+  }
+  requestAnimationFrame(frame)
+}
+app.attach({ load, focus })
+requestAnimationFrame(frame)

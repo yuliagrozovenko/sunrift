@@ -1,0 +1,239 @@
+import * as T from 'three'
+import { temple, prism, sentinel, gift } from './models.js'
+import { height } from './game.js'
+import skyURL from './art/sky.webp'
+const tau = 2 * Math.PI
+export async function scene(canvas, colors) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  const world = new T.Scene(),
+    camera = new T.PerspectiveCamera(68, 1, 0.05, 160)
+  world.background = new T.Color(0x009bdb)
+  world.fog = new T.Fog(0xffda99, 25, 61)
+  const sun = new T.DirectionalLight(0xffeed9, 2.4)
+  sun.position.set(-5, 9, 4)
+  const ambient = new T.HemisphereLight(0xfffaff, 0xffd0c0, 1.51)
+  world.add(camera, sun, ambient, temple())
+  const sky = await new T.TextureLoader().loadAsync(skyURL)
+  sky.colorSpace = T.SRGBColorSpace
+  sky.wrapS = T.RepeatWrapping
+  sky.repeat.x = -2
+  sky.offset.x = 0.26
+  const panorama = new T.Mesh(
+    new T.CylinderGeometry(82, 82, 130, 80, 1, true),
+    new T.MeshBasicMaterial({ map: sky, side: T.BackSide, fog: false })
+  )
+  panorama.position.y = 32
+  world.add(panorama)
+  const border = new T.Mesh(new T.RingGeometry(0.983, 1, 112), new T.MeshBasicMaterial({ color: 0x077a86 }))
+  const danger = new T.Mesh(
+    new T.RingGeometry(0.1, 3.35, 48),
+    new T.MeshBasicMaterial({ color: 0xff1524, transparent: true })
+  )
+  border.rotation.x = danger.rotation.x = -Math.PI / 2
+  border.position.y = 0.024
+  world.add(border, danger)
+  const gate = new T.Group()
+  gate.position.set(0, 6.8, -23)
+  world.add(gate)
+  const portal = new T.MeshBasicMaterial({ color: 0x00ffff })
+  for (const r of [3.83, 4.27]) {
+    const ring = new T.Mesh(new T.TorusGeometry(r, 0.077, 6, 56), portal)
+    gate.add(ring)
+  }
+  const rune = new T.Mesh(
+    new T.OctahedronGeometry(0.42),
+    new T.MeshStandardMaterial({ color: 0xffae14, emissive: 0x934314, flatShading: true })
+  )
+  for (let i = 0; i < 16; i++) {
+    const a = (tau * i) / 16,
+      g = rune.clone()
+    g.position.set(Math.sin(a) * 4.1, Math.cos(a) * 4.1, 0)
+    g.rotation.z = -a
+    g.scale.y = i % 2 ? 0.9 : 1.9
+    gate.add(g)
+  }
+  const pool = {},
+    live = new Map()
+  const shadow = new T.Mesh(
+    new T.CircleGeometry(1, 16),
+    new T.MeshBasicMaterial({ transparent: true, opacity: 0.32, color: 0x4c193c, depthWrite: false })
+  )
+  shadow.rotation.x = -Math.PI / 2
+  const overlay = new T.Scene(),
+    eye = new T.PerspectiveCamera(62, 1, 0.01, 8)
+  const relics = colors.map(prism)
+  overlay.add(...relics, ambient.clone(), sun.clone())
+  let current = relics[0],
+    portrait = false,
+    scale = 1
+  const ray = new T.Mesh(
+    new T.CylinderGeometry(0.026, 0.05, 1, 7),
+    new T.MeshBasicMaterial({ color: 0x73ffff, transparent: true })
+  )
+  const axis = new T.Vector3(0, 1, 0)
+  const blast = new T.Mesh(
+    new T.TorusGeometry(1, 0.052, 6, 55),
+    new T.MeshBasicMaterial({ color: 0xc2ffff, transparent: true })
+  )
+  blast.rotation.x = Math.PI / 2
+  const sparks = Array.from({ length: 64 }, () => {
+    const p = rune.clone()
+    p.visible = false
+    world.add(p)
+    return p
+  })
+  let index = 0,
+    rayTime = -10,
+    shock = -10
+  world.add(ray, blast)
+  function resize() {
+    const w = Math.max(1, canvas.clientWidth),
+      h = Math.max(1, canvas.clientHeight)
+    renderer.setPixelRatio(Math.min(1.7, devicePixelRatio, Math.sqrt(1650000 / (w * h))))
+    renderer.setSize(w, h, false)
+    portrait = w < h
+    camera.aspect = eye.aspect = w / h
+    camera.fov = portrait ? 86 : 68
+    camera.updateProjectionMatrix()
+    eye.updateProjectionMatrix()
+    scale = Math.min(1, w / h)
+  }
+  new ResizeObserver(resize).observe(canvas)
+  resize()
+  function reset(s) {
+    for (const p of sparks) p.visible = false
+    shock = rayTime = -10
+    border.scale.setScalar(s.limit)
+    gate.rotation.z = 0
+    const c = Math.floor((s.level - 1) / 16)
+    portal.color.setHSL((0.49 + c * 0.09) % 1, 1, 0.62)
+    sun.color.setHSL([0.09, 0.12, 0.02, 0.08, 0.56][c % 5], 0.87, c % 5 === 0 ? 0.92 : 0.81)
+    panorama.rotation.y = c * 0.36
+    sky.offset.x = 0.26 + 0.031 * c
+  }
+  function emit(s, kind, e) {
+    const h = s.hero
+    if (kind === 'light') {
+      const a = new T.Vector3(0.29, -0.29, -0.74).applyQuaternion(camera.quaternion).add(camera.position)
+      const b = e
+        ? new T.Vector3(e.x, height(s, e), e.z)
+        : camera.getWorldDirection(new T.Vector3()).multiplyScalar(44).add(camera.position)
+      ray.position.lerpVectors(a, b, 0.5)
+      ray.scale.y = a.distanceTo(b)
+      ray.quaternion.setFromUnitVectors(axis, b.sub(a).normalize())
+      ray.material.color.copy(current.getObjectByName('core').material.color)
+      rayTime = s.elapsed
+    }
+    if (kind === 'pulse') {
+      shock = s.elapsed
+      blast.position.set(h.x, 0.65, h.z)
+    }
+    if (kind === 'burst' || (kind === 'light' && e)) {
+      for (let i = 0; i < (kind === 'burst' ? 15 : 4); i++) {
+        const p = sparks[index++ % sparks.length]
+        p.visible = true
+        p.userData = {
+          x: e.x,
+          y: height(s, e),
+          z: e.z,
+          vx: Math.random() * 12 - 6,
+          vy: Math.random() * 7,
+          vz: Math.random() * 12 - 6,
+          start: s.elapsed,
+        }
+      }
+    }
+  }
+  function actor(e, type, y, scale, rot = 0) {
+    let a = live.get(e.id)
+    if (a && a.type !== type) {
+      world.remove(a.model, a.shade)
+      a = null
+    }
+    if (!a) {
+      if (!pool[type]) {
+        pool[type] =
+          type === 'orb'
+            ? new T.Mesh(new T.IcosahedronGeometry(0.39), new T.MeshBasicMaterial({ color: 0xff2646 }))
+            : type === 'heal' || type === 'power'
+              ? gift(type === 'power')
+              : sentinel(type)
+      }
+      a = { model: pool[type].clone(), shade: shadow.clone(), type }
+      live.set(e.id, a)
+      world.add(a.model, a.shade)
+    }
+    a.model.position.set(e.x, y, e.z)
+    a.model.rotation.set(0, rot, e.stun ? 0.26 : 0)
+    a.model.scale.setScalar(scale)
+    a.shade.position.set(e.x, 0.026, e.z)
+    a.shade.scale.setScalar(scale * 0.88)
+    a.used = true
+  }
+  renderer.autoClear = false
+  function draw(s, skin, t, ready) {
+    const h = s.hero
+    const bob = Math.sin(t * 7) * 0.036
+    camera.position.set(h.x, 1.7 + bob, h.z)
+    const fov = (portrait ? 86 : 68) + Math.max(0, s.dash - 2.8) * 50
+    if (camera.fov !== fov) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
+    camera.rotation.set(h.pitch, -h.yaw, 0, 'YXZ')
+    danger.visible = !!s.mark
+    if (s.mark) {
+      danger.position.set(s.mark.x, 0.06, s.mark.z)
+      danger.material.opacity = 0.56 + 0.25 * Math.sin(t * 18)
+    }
+    gate.rotation.z = t * 0.25
+    const face = (e) => Math.atan2(h.x - e.x, h.z - e.z)
+    for (const a of live.values()) a.used = false
+    for (const e of s.enemies)
+      actor(
+        e,
+        e.type,
+        ready ? e.size * 1.52 + Math.sin(t * 3 + e.phase) * 0.15 : height(s, e),
+        e.size,
+        face(e)
+      )
+    for (const e of s.gifts) actor(e, e.type, 1 + Math.sin(t * 4) * 0.17, 1, face(e))
+    for (const e of s.orbs) actor(e, 'orb', 1.45, 0.95 + Math.sin(t * 19) * 0.13)
+    for (const [id, a] of live)
+      if (!a.used) {
+        world.remove(a.model, a.shade)
+        live.delete(id)
+      }
+    for (const p of sparks)
+      if (p.visible) {
+        const d = p.userData,
+          a = s.elapsed - d.start
+        p.visible = a < 0.55
+        p.position.set(d.x + d.vx * a, d.y + a * (d.vy - 15 * a), d.z + d.vz * a)
+        p.scale.setScalar((0.58 - a) * 0.64)
+      }
+    ray.visible = s.elapsed - rayTime < 0.083
+    ray.material.opacity = 1 - (s.elapsed - rayTime) * 11
+    blast.visible = s.elapsed - shock < 0.48
+    blast.material.opacity = 1 - (s.elapsed - shock) * 2
+    blast.scale.setScalar((s.elapsed - shock) * 22)
+    current = relics[skin]
+    for (const r of relics) r.visible = r === current
+    const core = current.getObjectByName('core')
+    core.rotation.y = t * 1.65
+    core.position.y = 0.107 + Math.sin(t * 3) * 0.035
+    core.material.emissiveIntensity = 0.33 + s.flash * 10
+    current.scale.setScalar(0.91 * scale)
+    current.rotation.set(0.05, -0.27, -0.23 + s.flash * 1.4)
+    current.position.set(
+      (portrait ? 0.32 : 0.54) * scale,
+      -0.51 + (portrait ? 0.094 : 0) + bob * 0.33,
+      -1.23 + s.flash * 1.4
+    )
+    renderer.clear()
+    renderer.render(world, camera)
+    renderer.clearDepth()
+    renderer.render(overlay, eye)
+  }
+  return { draw, emit, reset }
+}
