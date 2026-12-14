@@ -59,3 +59,17 @@ test('dash is directional and cannot be chained during cooldown', () => {
   step(s, { dash: true }, 0.02)
   assert(s.dash < 3)
 })
+test('a storm warns before causing damage and leaving the mark prevents it', () => {
+  for (const escape of [true, false]) {
+    const s = arena(9)
+    s.enemies = s.enemies.slice(0, 1)
+    Object.assign(s.enemies[0], { speed: 0, cool: 99 })
+    s.stormAt = 0
+    step(s, {}, 1 / 90)
+    assert.ok(s.mark)
+    assert.equal(s.hp, 100)
+    for (let i = 0; i < 185; i++) step(s, { right: escape ? 1 : 0 }, 1 / 90)
+    assert.equal(s.hp, escape ? 100 : 85)
+    assert.equal(s.mark, null)
+  }
+})

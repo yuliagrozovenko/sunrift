@@ -4,3 +4,4 @@
 *.jpg binary
 *.zip binary
 release/Sunrift.html binary
+release/** linguist-generated=true

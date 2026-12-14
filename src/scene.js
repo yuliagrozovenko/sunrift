@@ -1,3 +1,4 @@
+import { chapter } from './campaign.js'
 import * as T from 'three'
 import { temple, prism, sentinel, gift } from './models.js'
 import { height } from './game.js'
@@ -62,6 +63,7 @@ export async function scene(canvas, colors) {
   const overlay = new T.Scene(),
     eye = new T.PerspectiveCamera(62, 1, 0.01, 8)
   const relics = colors.map(prism)
+  const cores = relics.map((r) => r.getObjectByName('core'))
   overlay.add(...relics, ambient.clone(), sun.clone())
   let current = relics[0],
     portrait = false,
@@ -105,7 +107,7 @@ export async function scene(canvas, colors) {
     shock = rayTime = -10
     border.scale.setScalar(s.limit)
     gate.rotation.z = 0
-    const c = Math.floor((s.level - 1) / 16)
+    const c = chapter(s.level)
     portal.color.setHSL((0.49 + c * 0.09) % 1, 1, 0.62)
     sun.color.setHSL([0.09, 0.12, 0.02, 0.08, 0.56][c % 5], 0.87, c % 5 === 0 ? 0.92 : 0.81)
     panorama.rotation.y = c * 0.36
@@ -219,7 +221,7 @@ export async function scene(canvas, colors) {
     blast.scale.setScalar((s.elapsed - shock) * 22)
     current = relics[skin]
     for (const r of relics) r.visible = r === current
-    const core = current.getObjectByName('core')
+    const core = cores[skin]
     core.rotation.y = t * 1.65
     core.position.y = 0.107 + Math.sin(t * 3) * 0.035
     core.material.emissiveIntensity = 0.33 + s.flash * 10

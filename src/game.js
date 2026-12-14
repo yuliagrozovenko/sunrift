@@ -1,4 +1,4 @@
-import { random, clamp } from './campaign.js'
+import { LEVELS, random, clamp } from './campaign.js'
 export const chapters = [
   'Врата рассвета',
   'Город песков',
@@ -14,7 +14,7 @@ export const chapters = [
 const tau = 2 * Math.PI
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 export function arena(level) {
-  const rank = (level - 1) / 159,
+  const rank = (level - 1) / (LEVELS - 1),
     rng = random(level + 390)
   const s = {
     level,

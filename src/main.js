@@ -1,6 +1,6 @@
 import './style.css'
-import { $, session } from './session.js'
-import { clamp } from './campaign.js'
+import { $, session, label } from './session.js'
+import { chapter, clamp } from './campaign.js'
 import { chapters, arena, step } from './game.js'
 import { scene } from './scene.js'
 const options = {
@@ -46,7 +46,7 @@ function load(level) {
   ready = true
   bank = noteEnd = 0
   renderer.reset(state)
-  $('zone').textContent = chapters[Math.floor((level - 1) / 16)]
+  $('zone').textContent = chapters[chapter(level)]
   $('stage').textContent = 'Арена ' + String(level).padStart(2, '0') + (state.storm ? ' · Буря' : '')
   $('controls').textContent = touch
     ? 'Джойстик слева · Обзор пальцем · Автоатака'
@@ -214,12 +214,18 @@ function radar(s) {
   ctx.fill()
   const c = Math.cos(h.yaw),
     b = Math.sin(h.yaw)
-  for (const p of [...s.enemies, ...s.gifts]) {
-    const x = p.x - h.x,
-      z = p.z - h.z,
-      v = Math.min(2.4, 49 / Math.hypot(x, z))
-    dot((x * c + z * b) * v, (-x * b + z * c) * v, p.type === 'titan' ? 6 : 3.4, p.hp ? '#ff604c' : '#53ffb0')
-  }
+  for (const group of [s.enemies, s.gifts])
+    for (const p of group) {
+      const x = p.x - h.x,
+        z = p.z - h.z,
+        v = Math.min(2.4, 49 / Math.hypot(x, z))
+      dot(
+        (x * c + z * b) * v,
+        (-x * b + z * c) * v,
+        p.type === 'titan' ? 6 : 3.4,
+        p.hp ? '#ff604c' : '#53ffb0'
+      )
+    }
   dot(0, 0, 4, '#ffec73')
 }
 function update() {
@@ -230,14 +236,14 @@ function update() {
     $('boss').querySelector('em').style.width = (boss.hp / boss.max) * 100 + '%'
     $('boss').querySelector('span').textContent = boss.hp * 2 <= boss.max ? 'Ярость титана' : 'Титан'
   }
-  $('dash').textContent = s.dash ? 'Рывок · ' + Math.ceil(s.dash) + ' с' : touch ? 'Рывок' : 'Shift · Рывок'
+  label('dash', s.dash ? 'Рывок · ' + Math.ceil(s.dash) + ' с' : touch ? 'Рывок' : 'Shift · Рывок')
   $('dash').classList.toggle('charging', !!s.dash)
-  $('wave').textContent = 'Волна ' + s.wave + ' / ' + s.waves
-  $('left').textContent = 'Врагов ' + s.enemies.length
-  $('hp').textContent = s.hp
+  label('wave', 'Волна ' + s.wave + ' / ' + s.waves)
+  label('left', 'Врагов ' + s.enemies.length)
+  label('hp', s.hp)
   $('bar').style.width = s.hp + '%'
-  $('power').textContent = s.power ? 'Сила ×2 · ' + Math.ceil(s.power) : ''
-  $('cd').textContent = s.pulse ? Math.ceil(s.pulse) + ' с' : touch ? 'Импульс' : 'Q · Импульс'
+  label('power', s.power ? 'Сила ×2 · ' + Math.ceil(s.power) : '')
+  label('cd', s.pulse ? Math.ceil(s.pulse) + ' с' : touch ? 'Импульс' : 'Q · Импульс')
   $('aim').classList.toggle('hit', s.hit > 0)
   $('vignette').style.boxShadow = s.hurt ? 'inset 0 0 14vmin 7vmin rgba(219,18,42,' + s.hurt * 1.6 + ')' : ''
   if (s.elapsed > noteEnd) $('note').textContent = ''
