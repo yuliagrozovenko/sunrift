@@ -220,9 +220,11 @@ export async function session(options) {
   function confirmLeave(back) {
     show(
       'Завершить вылазку?',
-      '<p>Маршрут начнётся заново. Кампания останется на том же месте.</p>' +
+      '<p class="sortie-report">Маршрут начнётся заново. Кампания останется на том же месте.</p>' +
+        '<div class="sortie-actions">' +
         button('back', 'Остаться', 'primary') +
-        button('leave', 'К кампании'),
+        button('leave', 'К кампании') +
+        '</div>',
       { back, leave: leaveSortie },
       back
     )
@@ -263,31 +265,48 @@ export async function session(options) {
     const passed = cleared ? stages.length : stages.length - 1
     const rows = stages
       .map(
-        ({ hp, seconds }, i) =>
-          `<p><b>Арена ${ROUTE[i]}</b> · ${seconds} с · ${hp ? 'Здоровье ' + hp : 'Поражение'}</p>`
+        ({ hp, seconds, tally }, i) =>
+          `<p><span><b>Арена ${ROUTE[i]}</b> · ${seconds} с · ${hp ? 'Здоровье ' + hp : 'Поражение'}</span>
+        <span class="relic-count">${kit.tally}: ${tally}</span></p>`
       )
       .join('')
-    const summary = `<p class="trail">${kit.name} · Пройдено ${passed}/${ROUTE.length}</p>
+    const tally = sum('tally')
+    const hint =
+      !cleared && !tally
+        ? '<p class="sortie-tip">' +
+          (sortie.kit === 'aegis'
+            ? 'Импульс перед ударом даёт щит. Любая печать снова готовит импульс.'
+            : 'Попробуйте рывок перед попаданием по группе, чтобы зарядить цепь.') +
+          '</p>'
+        : ''
+    const summary = `<div class="sortie-report" tabindex="0" role="region" aria-label="Подробности вылазки">
+      <p class="trail">${kit.name} · Пройдено ${passed}/${ROUTE.length}</p>
       <div class="stage-list">${rows}</div>
-      <p>Всего: ${sum('seconds')} с · ${kit.tally}: ${sum('tally')}</p>`
-    const retry = () => {
+      <p>Всего: ${sum('seconds')} с · ${kit.tally}: ${tally}</p>${hint}
+    </div>`
+    const other = sortie.kit === 'aegis' ? 'spark' : 'aegis'
+    const restart = (kit) => {
+      // Сбрасываем только вылазку; исходная партия кампании остаётся на паузе.
+      sortie.kit = kit
       sortie.stages = []
       launchStage()
     }
     const result = () => {
       const leave = () => (next ? confirmLeave(result) : leaveSortie())
+      const actions = next
+        ? button(
+            'nextStage',
+            'Дальше · Арена ' + ROUTE[stages.length] + (stages.length === 1 ? ' · Буря' : ' · Титан'),
+            'primary'
+          )
+        : button('retry', 'С начала · ' + kit.name, 'primary') +
+          button('switchKit', other === 'aegis' ? 'Начать с «Оплотом»' : 'Начать с «Искрой»', 'switch-kit')
       show(
         title,
-        summary +
-          (next
-            ? button(
-                'nextStage',
-                'Дальше · Арена ' + ROUTE[stages.length] + (stages.length === 1 ? ' · Буря' : ' · Титан'),
-                'primary'
-              )
-            : button('retry', 'С начала · ' + kit.name, 'primary')) +
-          button('leave', 'К кампании'),
-        { leave, ...(next ? { nextStage: launchStage } : { retry }) },
+        summary + '<div class="sortie-actions">' + actions + button('leave', 'К кампании') + '</div>',
+        next
+          ? { leave, nextStage: launchStage }
+          : { leave, retry: () => restart(sortie.kit), switchKit: () => restart(other) },
         leave
       )
       focusAction(next ? 'nextStage' : 'retry')

@@ -681,8 +681,104 @@ dialog .guide-back {
   font-size: 15px;
   line-height: 1.35;
 }
-.stage-list {
+/* Прокручивается только разбор: повтор, смена набора и выход остаются видны. */
+#modal[open]:has(> .sortie-actions) {
+  --sortie-top: var(--vk-top, env(safe-area-inset-top, 0px));
+  --sortie-right: var(--vk-right, env(safe-area-inset-right, 0px));
+  --sortie-bottom: var(--vk-bottom, env(safe-area-inset-bottom, 0px));
+  --sortie-left: var(--vk-left, env(safe-area-inset-left, 0px));
+  inset: var(--sortie-top) var(--sortie-right) var(--sortie-bottom) var(--sortie-left);
+  max-width: calc(100vw - var(--sortie-left) - var(--sortie-right) - 8px);
+  max-height: min(92dvh, calc(100dvh - var(--sortie-top) - var(--sortie-bottom) - 8px));
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  /* При совсем низком доступном окне сам диалог тоже можно прокрутить. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: clamp(8px, 2.4vmin, 18px);
+}
+#modal:has(> .sortie-actions) h2 {
+  flex: none;
+  margin: 0 0 2px;
+  font-size: clamp(16px, 8cqi, 28px);
+}
+.sortie-report {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+/* Сохраняем хотя бы две строки в окне разбора при больших системных полях. */
+.sortie-report[tabindex] {
+  min-height: 44px;
+}
+.sortie-report:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+#modal .sortie-report,
+#modal .sortie-report p {
+  margin: 0;
+  font-size: 14px;
+}
+#modal .sortie-report > p:not(:last-child) {
+  margin-bottom: 4px;
+}
+.sortie-report .stage-list {
+  padding: 2px 6px;
+  margin-bottom: 4px;
   border-block: 1px solid var(--line);
+  background: #42272f;
+}
+.sortie-report .stage-list p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 8px;
+  padding: 3px 0;
+  text-align: left;
+}
+.sortie-report .stage-list p + p {
+  border-top: 1px solid #89533775;
+}
+.sortie-report .sortie-tip {
+  color: #ffdd90;
+}
+.relic-count,
+#modal .switch-kit {
+  color: #ffdb74;
+}
+.sortie-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#modal .sortie-actions button {
+  flex: 1 1 88px;
+  width: auto;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 6px;
+  font-size: clamp(13px, 3.8vw, 15px);
+  overflow-wrap: anywhere;
+}
+@container (width < 235px) {
+  #modal .sortie-report,
+  #modal .sortie-report p {
+    font-size: 13px;
+  }
+}
+@container (190px <= width < 235px) {
+  #modal .sortie-actions:has(.switch-kit) button {
+    flex-basis: 58px;
+    padding-inline: 3px;
+    font-size: 12px;
+  }
 }
 @media (max-width: 380px), (max-height: 510px) {
   #modal:has(.kit) {
