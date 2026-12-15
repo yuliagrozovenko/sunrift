@@ -17,6 +17,7 @@
   --on: #341613;
   --surface: #482428;
   --radius: 5px;
+  --hud-inset: max(var(--inset-top, 0px), env(safe-area-inset-top), 12px);
 }
 #scene {
   position: absolute;
@@ -161,12 +162,42 @@ h1 span {
   inset: -13px;
   border-width: 4px;
 }
-#radar {
+#compass {
   position: absolute;
   right: 3%;
-  top: calc(3.6% + 55px);
+  top: calc(3.6% + var(--hud-inset) + 50px);
+  display: grid;
+  justify-items: center;
+  width: clamp(88px, 15vmin, 128px);
+  gap: 4px;
+}
+#radar {
   width: clamp(72px, 15vmin, 128px);
   height: auto;
+}
+#boon {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 12px;
+  color: #ffe599;
+  background: #27101eda;
+  font:
+    clamp(11px, 1.9vmin, 14px)/1.1 Body,
+    sans-serif;
+  text-transform: none;
+  white-space: nowrap;
+}
+#boon:empty {
+  display: none;
+}
+#boon::before {
+  content: '';
+  border: 2px solid #ffce48;
+  border-radius: 50%;
+  width: 5px;
+  height: 5px;
 }
 #life,
 #pulse,
@@ -253,7 +284,7 @@ h1 span {
 }
 .touch #life {
   bottom: auto;
-  top: calc(3.6% + 55px);
+  top: calc(3.6% + var(--hud-inset) + 50px);
   padding: 4px 8px;
   font-size: 20px;
   gap: 5px;
@@ -383,4 +414,14 @@ h1 span {
   #boss i {
     width: 20vw;
   }
+}
+
+.badge-win {
+  background: var(--accent);
+  color: var(--on);
+  border-radius: var(--radius);
+  padding: 0.5em;
+}
+header {
+  padding-top: var(--hud-inset);
 }

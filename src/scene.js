@@ -1,7 +1,7 @@
 import { chapter } from './campaign.js'
 import * as T from 'three'
 import { temple, prism, sentinel, gift } from './models.js'
-import { height } from './game.js'
+import { activeShrine, height } from './game.js'
 import skyURL from './art/sky.webp'
 const tau = 2 * Math.PI
 export async function scene(canvas, colors) {
@@ -33,6 +33,38 @@ export async function scene(canvas, colors) {
   border.rotation.x = danger.rotation.x = -Math.PI / 2
   border.position.y = 0.024
   world.add(border, danger)
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const templeRing = new T.Group()
+  const bronze = new T.MeshBasicMaterial({ color: 0xffcf46, side: T.DoubleSide })
+  const base = new T.Mesh(new T.RingGeometry(2.46, 2.65, 60), bronze)
+  base.rotation.x = -Math.PI / 2
+  templeRing.add(base)
+  const inlay = new T.Mesh(new T.RingGeometry(1.7, 1.8, 6), bronze)
+  inlay.rotation.x = -Math.PI / 2
+  templeRing.add(inlay)
+  const marker = new T.Mesh(
+    new T.OctahedronGeometry(0.42),
+    new T.MeshStandardMaterial({ emissive: 0xdd7402, color: 0xffea5e, flatShading: true })
+  )
+  templeRing.add(marker)
+  for (let i = 0; i < 6; i++) {
+    const dot = marker.clone()
+    dot.position.set(Math.sin((tau * i) / 6) * 2.12, 0.13, Math.cos((tau * i) / 6) * 2.12)
+    dot.scale.set(0.36, 0.7, 0.36)
+    templeRing.add(dot)
+  }
+  world.add(templeRing)
+  const motes = new Float32Array(150 * 3)
+  for (let i = 0; i < motes.length; i += 3) {
+    motes[i] = Math.sin(i * 1.14) * (6 + (i % 23))
+    motes[i + 1] = 0.5 + (i % 13)
+    motes[i + 2] = Math.cos(i * 1.14) * (6 + (i % 23))
+  }
+  const drift = new T.Points(
+    new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(motes, 3)),
+    new T.PointsMaterial({ color: 0xffdf8d, size: 0.072, transparent: true, opacity: 0.8, depthWrite: false })
+  )
+  world.add(drift)
   const gate = new T.Group()
   gate.position.set(0, 6.8, -23)
   world.add(gate)
@@ -53,6 +85,10 @@ export async function scene(canvas, colors) {
     g.scale.y = i % 2 ? 0.9 : 1.9
     gate.add(g)
   }
+  const moon = new T.Mesh(new T.CircleGeometry(3.62, 48), new T.MeshBasicMaterial({ color: 0x32134e }))
+  const corona = new T.Mesh(new T.RingGeometry(3.55, 3.8, 48), new T.MeshBasicMaterial({ color: 0xe98eff }))
+  moon.add(corona)
+  gate.add(moon)
   const pool = {},
     live = new Map()
   const shadow = new T.Mesh(
@@ -63,6 +99,17 @@ export async function scene(canvas, colors) {
   const overlay = new T.Scene(),
     eye = new T.PerspectiveCamera(62, 1, 0.01, 8)
   const relics = colors.map(prism)
+  const orbitals = new T.Group()
+  const star = new T.Mesh(new T.OctahedronGeometry(0.024), new T.MeshBasicMaterial({ color: 0xf5a1ff }))
+  for (let i = 0; i < 5; i++) {
+    const shard = star.clone()
+    shard.position.set(
+      0.19 * Math.cos((tau * i) / 5),
+      0.05 * Math.sin((tau * i) / 5),
+      0.19 * Math.sin((tau * i) / 5)
+    )
+    orbitals.add(shard)
+  }
   const cores = relics.map((r) => r.getObjectByName('core'))
   overlay.add(...relics, ambient.clone(), sun.clone())
   let current = relics[0],
@@ -111,6 +158,8 @@ export async function scene(canvas, colors) {
     portal.color.setHSL((0.49 + c * 0.09) % 1, 1, 0.62)
     sun.color.setHSL([0.09, 0.12, 0.02, 0.08, 0.56][c % 5], 0.87, c % 5 === 0 ? 0.92 : 0.81)
     panorama.rotation.y = c * 0.36
+    panorama.material.color.set([0xffffff, 0xffddb5, 0xb7e6ff, 0xecc4ff, 0xacc7ff][c % 5])
+    drift.material.color.set([0xffdf8d, 0xffb49c, 0xafffff, 0xf2abff, 0xb4e3ff][c % 5])
     sky.offset.x = 0.26 + 0.031 * c
   }
   function emit(s, kind, e) {
@@ -173,7 +222,7 @@ export async function scene(canvas, colors) {
     a.used = true
   }
   renderer.autoClear = false
-  function draw(s, skin, t, ready) {
+  function draw(s, skin, t, ready, effect) {
     const h = s.hero
     const bob = Math.sin(t * 7) * 0.036
     camera.position.set(h.x, 1.7 + bob, h.z)
@@ -188,7 +237,23 @@ export async function scene(canvas, colors) {
       danger.position.set(s.mark.x, 0.06, s.mark.z)
       danger.material.opacity = 0.56 + 0.25 * Math.sin(t * 18)
     }
-    gate.rotation.z = t * 0.25
+    const anim = reduced.matches ? 0 : t
+    gate.rotation.z = anim * 0.25
+    const sigil = activeShrine(s)
+    templeRing.visible = !!sigil
+    if (sigil) {
+      templeRing.position.set(sigil.x, 0.066, sigil.z)
+      templeRing.rotation.y = anim * 0.64
+      marker.rotation.y = anim * 2.7
+      marker.position.y = 1.35 + Math.sin(anim * 3) * 0.17
+      marker.material.color.set([0x67ff99, 0x9ffff9, 0xff90eb][sigil.boon])
+      inlay.scale.setScalar(1 + sigil.charge * 0.39)
+      bronze.color.set(sigil.charge > 0 ? 0xffffe7 : 0xffbf22)
+    }
+    drift.rotation.y = anim * 0.038
+    drift.position.y = 0.56 * Math.sin(anim)
+    moon.visible = effect
+    if (effect) ray.material.color.set(0xd67aff)
     const face = (e) => Math.atan2(h.x - e.x, h.z - e.z)
     for (const a of live.values()) a.used = false
     for (const e of s.enemies)
@@ -221,6 +286,10 @@ export async function scene(canvas, colors) {
     blast.scale.setScalar((s.elapsed - shock) * 22)
     current = relics[skin]
     for (const r of relics) r.visible = r === current
+    if (effect && orbitals.parent !== current) current.add(orbitals)
+    orbitals.visible = effect
+    orbitals.rotation.y = anim * 2
+    orbitals.position.y = 0.12 + Math.sin(anim * 3) * 0.03
     const core = cores[skin]
     core.rotation.y = t * 1.65
     core.position.y = 0.107 + Math.sin(t * 3) * 0.035

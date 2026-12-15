@@ -41,6 +41,9 @@ export function arena(level) {
     wait: 0,
     kills: 0,
     enemies: [],
+    seals: 0,
+    sealGoal: 1 + Number(level > 36) + Number(level > 108),
+    shrine: null,
     gifts: [],
     orbs: [],
     result: null,
@@ -50,6 +53,17 @@ export function arena(level) {
 }
 function spawn(s) {
   s.wave++
+  // The sanctuary has its own sequence, independent from the enemy generator.
+  const orbit = random(2701 + s.level * 41 + s.wave)
+  const phi = s.level < 5 && s.wave === 1 ? 0.06 : (orbit() - 0.5) * Math.PI * 1.65
+  const distance = 4 + orbit() * 6
+  s.shrine = {
+    x: Math.sin(phi) * distance,
+    z: Math.cos(phi) * distance,
+    charge: 0,
+    boon: (s.level + s.wave) % 3,
+    used: false,
+  }
   const first = s.wave === 1
   const n = 4 + Math.floor(s.rank * 6) + s.wave + (s.level % 3 === 0 ? 1 : 0)
   const boss = s.level % 5 === 0 && s.wave === s.waves
@@ -150,6 +164,10 @@ export function target(s, assist = false) {
   }
   return best
 }
+// В перерыве до следующей волны прежнюю печать уже нельзя взять.
+export function activeShrine(s) {
+  return !s.result && s.enemies.length && !s.shrine.used ? s.shrine : null
+}
 export function step(s, input, dt, emit = () => {}) {
   if (s.result) return
   const h = s.hero
@@ -169,6 +187,19 @@ export function step(s, input, dt, emit = () => {}) {
   h.x += (f * Math.sin(h.yaw) + r * Math.cos(h.yaw)) * v
   h.z += (r * Math.sin(h.yaw) - f * Math.cos(h.yaw)) * v
   boundary(s, h)
+  const temple = activeShrine(s)
+  if (temple) {
+    const inside = dist(h, temple) <= 2.65
+    temple.charge = clamp(temple.charge + dt * (inside ? 1.65 : -0.47), 0, 1)
+    if (temple.charge === 1) {
+      temple.used = true
+      s.seals++
+      if (temple.boon === 0) s.hp = Math.min(100, s.hp + 18)
+      if (temple.boon === 1) s.pulse = 0
+      if (temple.boon === 2) s.power = Math.max(4, s.power)
+      emit('seal', temple)
+    }
+  }
   if (input.pulse && !s.pulse) {
     s.pulse = 7
     emit('pulse')

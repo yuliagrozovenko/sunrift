@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { arena, step, height } from '../src/game.js'
+import { arena, step, height, activeShrine } from '../src/game.js'
 import { LEVELS, clamp } from '../src/campaign.js'
 
 test('all waves and titans can be cleared with normal movement and attacks', () => {
@@ -72,4 +72,56 @@ test('a storm warns before causing damage and leaving the mark prevents it', () 
     assert.equal(s.hp, escape ? 100 : 85)
     assert.equal(s.mark, null)
   }
+})
+
+test('one charge per wave with three possible boons, and a reachable altar on every map', () => {
+  for (let level = 1; level <= 160; level++) {
+    const s = arena(level)
+    assert.ok(Math.hypot(s.shrine.x, s.shrine.z) + 2.65 < s.limit)
+    assert.ok(s.sealGoal <= s.waves)
+    for (const e of s.enemies) {
+      e.stun = 5
+      e.cool = 5
+      e.x = 15
+      e.z = 0
+    }
+    s.hero.x = s.shrine.x
+    s.hero.z = s.shrine.z
+    s.hp = 60
+    s.pulse = 5
+    for (let n = 0; n < 100; n++) step(s, {}, 1 / 90)
+    assert.equal(s.seals, 1)
+    if (s.shrine.boon === 0) assert.equal(s.hp, 78)
+    if (s.shrine.boon === 1) assert.equal(s.pulse, 0)
+    if (s.shrine.boon === 2) assert.ok(s.power > 0)
+  }
+})
+
+test('a partially charged shrine fades, retires with its wave and is replaced on the next', () => {
+  const s = arena(1)
+  const first = activeShrine(s)
+  assert.equal(first, s.shrine)
+  s.hero.x = first.x
+  s.hero.z = first.z
+  for (let i = 0; i < 24; ++i) step(s, {}, 1 / 90)
+  const charged = first.charge
+  assert.ok(charged > 0 && charged < 1)
+  s.hero.x += 4
+  for (let i = 0; i < 12; ++i) step(s, {}, 1 / 90)
+  assert.ok(first.charge > 0 && first.charge < charged)
+  s.enemies.length = 0
+  step(s, {}, 1 / 90)
+  assert.ok(s.wait > 0)
+  assert.equal(activeShrine(s), null)
+  for (let i = 0; i < 190 && s.wait; ++i) step(s, {}, 1 / 90)
+  assert.equal(s.wave, 2)
+  const second = activeShrine(s)
+  assert.notEqual(second, first)
+  assert.equal(second.charge, 0)
+  assert.equal(s.seals, 0)
+  s.hero.x = second.x
+  s.hero.z = second.z
+  for (let i = 0; i < 60; ++i) step(s, {}, 1 / 90)
+  assert.equal(s.seals, 1)
+  assert.equal(activeShrine(s), null)
 })

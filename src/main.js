@@ -1,7 +1,7 @@
 import './style.css'
 import { $, session, label } from './session.js'
 import { chapter, clamp } from './campaign.js'
-import { chapters, arena, step } from './game.js'
+import { chapters, activeShrine, arena, step } from './game.js'
 import { scene } from './scene.js'
 const options = {
   title: 'Солнечный разлом',
@@ -16,7 +16,7 @@ const options = {
   skinLabel: 'Цвет луча',
   skins: ['Лазурит', 'Рубин', 'Аметист', 'Нефрит', 'Сердце солнца'],
   colors: ['#18dcff', '#ff135a', '#bf56ff', '#14ffac', '#ffb900'],
-  help: '<p>Переживите все волны. Стражи отмечены на радаре красным, бонусы зелёным. Двигайтесь, чтобы избегать красных сфер. На аренах с бурей покиньте красный круг за две секунды.</p><p>Ходьба на WASD или ↑ ↓. Поворот мышью или ← →. Удерживайте левую кнопку или пробел для атаки. Если захват мыши недоступен, ведите мышью с зажатой кнопкой.</p><p>На телефоне слева джойстик. Ведите пальцем по арене для обзора. Кристалл атакует сам, когда цель в прицеле.</p><p>Shift или «Рывок» на мгновение защищает от урона. Клавиша Q или ✷ отбрасывает врагов и гасит сферы. Крест лечит, ромб даёт усиление на 6 секунд. Сохраните 65 здоровья и действуйте быстро для дополнительных звёзд.</p>',
+  help: '<p>Золотой круг на радаре отмечает святилище. Под радаром виден его бонус: лечение, импульс или усиление. Задержитесь в круге на 0,61 с, пока не закончилась волна. Если выйти, заряд постепенно спадёт. Соберите нужное число печатей и завершите арену, чтобы получить знак солнца и 20 осколков.</p><p>Переживите все волны. Стражи отмечены на радаре красным, бонусы зелёным. Двигайтесь, чтобы избегать красных сфер. На аренах с бурей покиньте красный круг за две секунды.</p><p>Ходьба на WASD или ↑ ↓. Поворот мышью или ← →. Удерживайте левую кнопку или пробел для атаки. Если захват мыши недоступен, ведите мышью с зажатой кнопкой.</p><p>На телефоне слева джойстик. Ведите пальцем по арене для обзора. Кристалл атакует сам, когда цель в прицеле.</p><p>Shift или «Рывок» на мгновение защищает от урона. Клавиша Q или ✷ отбрасывает врагов и гасит сферы. Крест лечит, ромб даёт усиление на 6 секунд. Сохраните 65 здоровья и действуйте быстро для дополнительных звёзд.</p>',
 }
 const touch = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 0
 $('game').classList.toggle('touch', touch)
@@ -56,7 +56,7 @@ function load(level) {
   $('go').disabled = false
   $('note').textContent = ''
   update()
-  renderer.draw(state, app.skin, 0, true)
+  renderer.draw(state, app.skin, 0, true, app.effect)
 }
 function lock() {
   if (!touch && canvas.requestPointerLock && !document.pointerLockElement) {
@@ -161,6 +161,7 @@ $('pulse').onclick = () => (pulse = true)
 function emit(kind, e) {
   renderer.emit(state, kind, e)
   const tones = {
+    seal: 85,
     dash: 66,
     storm: 54,
     hurt: 36,
@@ -180,6 +181,7 @@ function emit(kind, e) {
     kind === 'light' ? 0.028 : 0.076
   )
   const text = {
+    seal: ['Печать · Лечение', 'Печать · Импульс готов', 'Печать · Усиление'][state.shrine.boon],
     storm: 'Выйдите из круга',
     next: 'Новая волна',
     heal: 'Лечение',
@@ -192,7 +194,8 @@ function emit(kind, e) {
   }
 }
 const ctx = $('radar').getContext('2d')
-function radar(s) {
+const blessings = ['Лечение', 'Импульс', 'Усиление']
+function radar(s, glyph) {
   const h = s.hero
   ctx.setTransform(2, 0, 0, 2, 114, 114)
   ctx.clearRect(-57, -57, 114, 114)
@@ -226,6 +229,22 @@ function radar(s) {
         p.hp ? '#ff604c' : '#53ffb0'
       )
     }
+  if (glyph) {
+    const dx = glyph.x - h.x,
+      dz = glyph.z - h.z,
+      v = Math.min(2.4, 48 / Math.hypot(dx, dz))
+    ctx.beginPath()
+    ctx.arc((dx * c + dz * b) * v, (-dx * b + dz * c) * v, 6, 0, Math.PI * 2)
+    ctx.lineWidth = 2
+    ctx.strokeStyle = '#ffce48'
+    ctx.stroke()
+    if (glyph.charge > 0) {
+      ctx.beginPath()
+      ctx.arc(0, 0, 53, -Math.PI / 2, Math.PI * (2 * glyph.charge - 0.5))
+      ctx.lineWidth = 4
+      ctx.stroke()
+    }
+  }
   dot(0, 0, 4, '#ffec73')
 }
 function update() {
@@ -238,6 +257,16 @@ function update() {
   }
   label('dash', s.dash ? 'Рывок · ' + Math.ceil(s.dash) + ' с' : touch ? 'Рывок' : 'Shift · Рывок')
   $('dash').classList.toggle('charging', !!s.dash)
+  label(
+    'stage',
+    'Арена ' +
+      String(s.level).padStart(2, '0') +
+      ' · ◆ ' +
+      Math.min(s.seals, s.sealGoal) +
+      '/' +
+      s.sealGoal +
+      (s.storm ? ' · Буря' : '')
+  )
   label('wave', 'Волна ' + s.wave + ' / ' + s.waves)
   label('left', 'Врагов ' + s.enemies.length)
   label('hp', s.hp)
@@ -246,8 +275,11 @@ function update() {
   label('cd', s.pulse ? Math.ceil(s.pulse) + ' с' : touch ? 'Импульс' : 'Q · Импульс')
   $('aim').classList.toggle('hit', s.hit > 0)
   $('vignette').style.boxShadow = s.hurt ? 'inset 0 0 14vmin 7vmin rgba(219,18,42,' + s.hurt * 1.6 + ')' : ''
-  if (s.elapsed > noteEnd) $('note').textContent = ''
-  radar(s)
+  const glyph = activeShrine(s)
+  label('boon', glyph ? blessings[glyph.boon] : '')
+  if (s.elapsed > noteEnd)
+    label('note', glyph?.charge ? 'Печать · ' + Math.floor(glyph.charge * 100) + '%' : '')
+  radar(s, glyph)
 }
 function axis(a, b) {
   return Number(keys.has(a)) - Number(keys.has(b))
@@ -274,10 +306,15 @@ function frame(now) {
       input.pulse = input.dash = false
     }
     update()
-    if (state.result) app.finish(state.result.stars, state.result.text)
+    if (state.result)
+      app.finish(
+        state.result.stars,
+        state.result.text + ' · Печати: ' + state.seals + ' · Цель: ' + state.sealGoal,
+        state.seals >= state.sealGoal
+      )
   }
   if (!document.hidden && (app.active || (ready && !$('modal').open && now - lastDraw > 50))) {
-    renderer.draw(state, app.skin, ready ? now * 0.001 : state.elapsed, ready)
+    renderer.draw(state, app.skin, ready ? now * 0.001 : state.elapsed, ready, app.effect)
     lastDraw = now
   }
   requestAnimationFrame(frame)

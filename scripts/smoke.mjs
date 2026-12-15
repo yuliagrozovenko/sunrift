@@ -99,6 +99,18 @@ try {
   await page.click(act('back'))
   await page.click(act('play'))
   await page.close()
+  // На третьей арене герой начинает внутри святилища.
+  const shrine = await open('web', {
+    viewport: { width: 390, height: 844 },
+    seed: { ...fresh(), level: 3, stars: [1, 1] },
+  })
+  assert.equal(await shrine.textContent('#boon'), 'Импульс')
+  await shrine.tap('#go')
+  await shrine.waitForFunction(() => document.getElementById('stage').textContent.includes('◆ 1/1'))
+  assert.equal(await shrine.textContent('#boon'), '')
+  assert.equal(await shrine.isVisible('#boon'), false)
+  await shrine.close()
+  console.log('Shrine hint and claim OK')
   const late = await open('web', {
     viewport: { width: 390, height: 844 },
     seed: { ...fresh(), level: 160, stars: Array(159).fill(3) },
