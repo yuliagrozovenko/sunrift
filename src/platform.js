@@ -18,6 +18,8 @@ function basic() {
 }
 
 export async function yandex(window, paid, pause) {
+  // В варианте с рекламой исключаем обработчики покупок ещё при сборке, включая повторный вход.
+  const storeEnabled = import.meta.env?.MODE !== 'yandex-ads' && paid
   const sdk = await limit(window.YaGames.init())
   const platform = basic()
   platform.identity = 'ya'
@@ -70,7 +72,7 @@ export async function yandex(window, paid, pause) {
           platform.authorized = false
           platform.identity += '_offline'
         })
-        if (paid) await store().catch(() => {})
+        if (storeEnabled) await store().catch(() => {})
         return platform.authorized
       }
     } else platform.login = null
@@ -87,7 +89,7 @@ export async function yandex(window, paid, pause) {
     platform.authorized = false
     platform.identity += '_offline'
   })
-  if (paid) await store().catch(() => {})
+  if (storeEnabled) await store().catch(() => {})
   return platform
 }
 

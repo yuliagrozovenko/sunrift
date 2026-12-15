@@ -27,7 +27,10 @@ for (const line of manifest.trim().split(/\r?\n/)) {
   const includes = (marker) => code.some((file) => file.includes(marker))
   const yandex = name === 'yandex.zip' || name === 'yandex-ads.zip'
   assert.equal(html.includes('/sdk.js'), yandex, name + ': Yandex SDK')
-  assert.equal(includes('YaGames'), yandex, name + ': YaGames')
+  for (const method of ['YaGames', 'getPlayer', 'showRewardedVideo'])
+    assert.equal(includes(method), yandex, name + ': ' + method)
+  for (const method of ['getPayments', 'getCatalog', 'getPurchases', 'consumePurchase'])
+    assert.equal(includes(method), name === 'yandex.zip', name + ': ' + method)
   const vk = name === 'vk.zip' || name === 'vk-paid.zip'
   assert.equal(includes('vk-connect'), vk, name + ': VK Bridge')
   assert.equal(includes('auth.robokassa.ru'), name === 'site.zip', name + ': Robokassa')

@@ -50,7 +50,11 @@ async function open(mode, { viewport = { width: 1280, height: 720 }, seed = null
         auth:{openAuthDialog:async()=>{if(window.cancelLogin)throw new Error('Cancel');localStorage.auth='true'}},
         getPlayer:async()=>({getUniqueID:()=>localStorage.auth?'123':'guest',getName:()=>'Кира',
           isAuthorized:()=>!!localStorage.auth,
-          getData:async()=>localStorage.auth?window.account||{}:{},setData:async()=>calls.push('save')}),
+          getData:async()=>localStorage.auth?structuredClone(window.account||{}):{},
+          setData:async(snapshot)=>{
+            if(localStorage.auth)window.account={...window.account,...structuredClone(snapshot)}
+            calls.push('save')
+          }}),
         getPayments:async()=>{calls.push('payments');return {
           getCatalog:async()=>[{id:'sunfire',price:'75 ЯН'}],
           getPurchases:async()=>localStorage.owned?[{productID:'sunfire'}]:[],
@@ -80,6 +84,85 @@ async function open(mode, { viewport = { width: 1280, height: 720 }, seed = null
   return page
 }
 const act = (name) => '[data-act="' + name + '"]'
+async function checkHud(page, level) {
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+    [480, 300],
+    [360, 360],
+    [350, 360],
+    [360, 350],
+    [320, 320],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const issues = await page.evaluate((level) => {
+      // Примеряем длинные подписи на копии HUD, не трогая состояние боя.
+      const game = document.querySelector('#game').cloneNode(true)
+      game.style.visibility = 'hidden'
+      document.body.append(game)
+      const get = (id) => game.querySelector('#' + id)
+      try {
+        const ids = [
+          'menu',
+          'zone',
+          'stage',
+          'wave',
+          'left',
+          'life',
+          'compass',
+          'dash',
+          'pulse',
+          'stick',
+          'aim',
+          'note',
+        ]
+        const errors = []
+        if (!get('stage').textContent.includes(String(level).padStart(2, '0'))) errors.push('arena')
+        get('note').textContent = 'Печать · Импульс готов'
+        if (level % 5 === 0) {
+          ids.push('boss', 'power')
+          get('boss').hidden = false
+          get('boss').querySelector('span').textContent = 'Ярость титана'
+          get('power').textContent = 'Сила ×2 · 6'
+          get('dash').textContent = 'Рывок · 3 с'
+          get('boon').textContent = 'Усиление'
+        }
+        const boxes = ids.map((id) => {
+          const el = get(id)
+          if (id === 'aim') {
+            const box = el.getBoundingClientRect()
+            const ring = -parseFloat(getComputedStyle(el, '::before').top)
+            return new DOMRect(box.x - ring, box.y - ring, box.width + 2 * ring, box.height + 2 * ring)
+          }
+          if (id !== 'note') return el.getBoundingClientRect()
+          const text = document.createRange()
+          text.selectNodeContents(el)
+          return text.getBoundingClientRect()
+        })
+        boxes.forEach((a, i) => {
+          if (
+            !a.width ||
+            !a.height ||
+            a.left < 0 ||
+            a.top < 0 ||
+            a.right > innerWidth ||
+            a.bottom > innerHeight
+          )
+            errors.push(ids[i])
+          for (let j = 0; j < i; j++) {
+            const b = boxes[j]
+            if (a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom)
+              errors.push(ids[i] + ' / ' + ids[j])
+          }
+        })
+        return errors
+      } finally {
+        game.remove()
+      }
+    }, level)
+    assert.deepEqual(issues, [], 'HUD ' + level + ' ' + width + '×' + height + ': ' + issues.join(', '))
+  }
+}
 try {
   await mkdir('release/screens', { recursive: true })
   const page = await open('offline', { viewport: { width: 1060, height: 640 } })
@@ -104,13 +187,44 @@ try {
     viewport: { width: 390, height: 844 },
     seed: { ...fresh(), level: 3, stars: [1, 1] },
   })
+  await shrine.evaluate(() => document.fonts.ready)
+  const scene = shrine.locator('#scene')
+  const still = await scene.screenshot()
+  await shrine.waitForTimeout(240)
+  assert.ok(still.equals(await scene.screenshot()), 'Reduced motion: idle arena should be still')
+  await shrine.emulateMedia({ reducedMotion: 'no-preference' })
+  await shrine.waitForTimeout(240)
+  assert.ok(!still.equals(await scene.screenshot()), 'Idle animation should resume')
+  await shrine.emulateMedia({ reducedMotion: 'reduce' })
   assert.equal(await shrine.textContent('#boon'), 'Импульс')
+  await shrine.setViewportSize({ width: 360, height: 360 })
   await shrine.tap('#go')
+  const claim = await shrine.waitForFunction(() => {
+    const note = document.querySelector('#note')
+    if (note.textContent !== 'Печать · Импульс готов') return
+    const aim = document.querySelector('#aim')
+    const ringTop = aim.getBoundingClientRect().top + parseFloat(getComputedStyle(aim, '::before').top)
+    return { bottom: note.getBoundingClientRect().bottom, ringTop }
+  })
+  const { bottom, ringTop } = await claim.jsonValue()
+  assert.ok(bottom < ringTop, 'Shrine message overlaps the reticle at 360×360')
   await shrine.waitForFunction(() => document.getElementById('stage').textContent.includes('◆ 1/1'))
   assert.equal(await shrine.textContent('#boon'), '')
   assert.equal(await shrine.isVisible('#boon'), false)
+  await checkHud(shrine, 3)
   await shrine.close()
-  console.log('Shrine hint and claim OK')
+  for (const level of [75, 150]) {
+    const arena = await open('web', {
+      viewport: { width: 320, height: 568 },
+      seed: { ...fresh(), level, stars: Array(level - 1).fill(3) },
+    })
+    await arena.tap('#go')
+    await arena.evaluate(() => document.fonts.ready)
+    assert.match(await arena.textContent('#zone'), /Буря/)
+    await checkHud(arena, level)
+    await arena.close()
+  }
+  console.log('Shrine hint and claim, mobile HUD and reduced motion OK')
   const late = await open('web', {
     viewport: { width: 390, height: 844 },
     seed: { ...fresh(), level: 160, stars: Array(159).fill(3) },
@@ -153,6 +267,7 @@ try {
       assert.match(await p.textContent('dialog p'), /^0 /)
       await p.evaluate(() => (window.earn = true))
       await click('ad')
+      await p.waitForFunction(() => window.account?.sunrift_v1?.credits === 40)
       const calls = await p.evaluate(() => window.calls)
       assert.ok(calls.includes('ready'))
       assert.equal(calls.includes('payments'), mode === 'yandex')

@@ -46,8 +46,7 @@ function load(level) {
   ready = true
   bank = noteEnd = 0
   renderer.reset(state)
-  $('zone').textContent = chapters[chapter(level)]
-  $('stage').textContent = 'Арена ' + String(level).padStart(2, '0') + (state.storm ? ' · Буря' : '')
+  $('zone').textContent = chapters[chapter(level)] + (state.storm ? ' · Буря' : '')
   $('controls').textContent = touch
     ? 'Джойстик слева · Обзор пальцем · Автоатака'
     : 'WASD — движение  ·  Мышь — обзор и атака  ·  Q — импульс'
@@ -259,13 +258,7 @@ function update() {
   $('dash').classList.toggle('charging', !!s.dash)
   label(
     'stage',
-    'Арена ' +
-      String(s.level).padStart(2, '0') +
-      ' · ◆ ' +
-      Math.min(s.seals, s.sealGoal) +
-      '/' +
-      s.sealGoal +
-      (s.storm ? ' · Буря' : '')
+    'Арена ' + String(s.level).padStart(2, '0') + ' · ◆ ' + Math.min(s.seals, s.sealGoal) + '/' + s.sealGoal
   )
   label('wave', 'Волна ' + s.wave + ' / ' + s.waves)
   label('left', 'Врагов ' + s.enemies.length)

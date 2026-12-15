@@ -179,7 +179,7 @@ export async function scene(canvas, colors) {
       shock = s.elapsed
       blast.position.set(h.x, 0.65, h.z)
     }
-    if (kind === 'burst' || (kind === 'light' && e)) {
+    if (!reduced.matches && (kind === 'burst' || (kind === 'light' && e))) {
       for (let i = 0; i < (kind === 'burst' ? 15 : 4); i++) {
         const p = sparks[index++ % sparks.length]
         p.visible = true
@@ -224,9 +224,12 @@ export async function scene(canvas, colors) {
   renderer.autoClear = false
   function draw(s, skin, t, ready, effect) {
     const h = s.hero
-    const bob = Math.sin(t * 7) * 0.036
+    // Убираем декоративное движение, не меняя траектории и геометрию симуляции.
+    const still = reduced.matches
+    const anim = still ? 0 : t
+    const bob = Math.sin(anim * 7) * 0.036
     camera.position.set(h.x, 1.7 + bob, h.z)
-    const fov = (portrait ? 86 : 68) + Math.max(0, s.dash - 2.8) * 50
+    const fov = (portrait ? 86 : 68) + (still ? 0 : Math.max(0, s.dash - 2.8) * 50)
     if (camera.fov !== fov) {
       camera.fov = fov
       camera.updateProjectionMatrix()
@@ -235,9 +238,8 @@ export async function scene(canvas, colors) {
     danger.visible = !!s.mark
     if (s.mark) {
       danger.position.set(s.mark.x, 0.06, s.mark.z)
-      danger.material.opacity = 0.56 + 0.25 * Math.sin(t * 18)
+      danger.material.opacity = still ? 0.8 : 0.56 + 0.25 * Math.sin(t * 18)
     }
-    const anim = reduced.matches ? 0 : t
     gate.rotation.z = anim * 0.25
     const sigil = activeShrine(s)
     templeRing.visible = !!sigil
@@ -260,12 +262,12 @@ export async function scene(canvas, colors) {
       actor(
         e,
         e.type,
-        ready ? e.size * 1.52 + Math.sin(t * 3 + e.phase) * 0.15 : height(s, e),
+        ready ? e.size * 1.52 + Math.sin(anim * 3 + e.phase) * 0.15 : height(s, e),
         e.size,
         face(e)
       )
-    for (const e of s.gifts) actor(e, e.type, 1 + Math.sin(t * 4) * 0.17, 1, face(e))
-    for (const e of s.orbs) actor(e, 'orb', 1.45, 0.95 + Math.sin(t * 19) * 0.13)
+    for (const e of s.gifts) actor(e, e.type, 1 + Math.sin(anim * 4) * 0.17, 1, face(e))
+    for (const e of s.orbs) actor(e, 'orb', 1.45, 0.95 + Math.sin(anim * 19) * 0.13)
     for (const [id, a] of live)
       if (!a.used) {
         world.remove(a.model, a.shade)
@@ -275,13 +277,13 @@ export async function scene(canvas, colors) {
       if (p.visible) {
         const d = p.userData,
           a = s.elapsed - d.start
-        p.visible = a < 0.55
+        p.visible = !still && a < 0.55
         p.position.set(d.x + d.vx * a, d.y + a * (d.vy - 15 * a), d.z + d.vz * a)
         p.scale.setScalar((0.58 - a) * 0.64)
       }
     ray.visible = s.elapsed - rayTime < 0.083
     ray.material.opacity = 1 - (s.elapsed - rayTime) * 11
-    blast.visible = s.elapsed - shock < 0.48
+    blast.visible = !still && s.elapsed - shock < 0.48
     blast.material.opacity = 1 - (s.elapsed - shock) * 2
     blast.scale.setScalar((s.elapsed - shock) * 22)
     current = relics[skin]
@@ -291,15 +293,16 @@ export async function scene(canvas, colors) {
     orbitals.rotation.y = anim * 2
     orbitals.position.y = 0.12 + Math.sin(anim * 3) * 0.03
     const core = cores[skin]
-    core.rotation.y = t * 1.65
-    core.position.y = 0.107 + Math.sin(t * 3) * 0.035
-    core.material.emissiveIntensity = 0.33 + s.flash * 10
+    const flash = still ? 0 : s.flash
+    core.rotation.y = anim * 1.65
+    core.position.y = 0.107 + Math.sin(anim * 3) * 0.035
+    core.material.emissiveIntensity = 0.33 + flash * 10
     current.scale.setScalar(0.91 * scale)
-    current.rotation.set(0.05, -0.27, -0.23 + s.flash * 1.4)
+    current.rotation.set(0.05, -0.27, -0.23 + flash * 1.4)
     current.position.set(
       (portrait ? 0.32 : 0.54) * scale,
       -0.51 + (portrait ? 0.094 : 0) + bob * 0.33,
-      -1.23 + s.flash * 1.4
+      -1.23 + flash * 1.4
     )
     renderer.clear()
     renderer.render(world, camera)
