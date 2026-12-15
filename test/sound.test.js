@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createAudio, cueTones, FX_VOICES, MUSIC_VOICES, scoreTones, soundScene } from '../src/sound.js'
+import { compileScore, createScoreCache } from '../src/score.js'
 
 test('original frequent cues vary; rewards and shrine effects have separate phrases', () => {
   for (const kind of ['light', 'burst', 'orb', 'hurt']) assert.notDeepEqual(cueTones(kind), cueTones(kind, 1))
@@ -14,11 +15,11 @@ test('original frequent cues vary; rewards and shrine effects have separate phra
   )
   const score = (mode) =>
     new Set(
-      Array.from({ length: 8 }, (_, beat) => scoreTones(beat, mode))
+      Array.from({ length: 8 }, (_, beat) => scoreTones(compileScore(1), beat, mode))
         .flat()
         .map((n) => n.layer)
     )
-  assert.deepEqual(score('rest'), new Set(['air', 'rest']))
+  assert.deepEqual(score('rest'), new Set(['air', 'lead', 'rest']))
   assert.ok(score('battle').has('battle'))
   assert.ok(score('wave').has('wave'))
   assert.ok(score('boss').has('boss'))
@@ -165,4 +166,40 @@ test('a late unlock cannot resume a paused or hidden arena', async () => {
   await turn()
   assert.equal(ctx.state, 'suspended')
   assert.equal(ctx.created.size, 0)
+})
+
+test('the arena selector compiles once, phases and pause preserve it, and map change clears older voices', async () => {
+  const ctx = fakeContext()
+  const compiled = []
+  const cache = createScoreCache((level) => {
+    compiled.push(level)
+    return compileScore(level)
+  })
+  const a = createAudio(() => ctx, cache)
+  a.reset(1)
+  a.sync(false, { sound: true })
+  a.gesture()
+  a.frame('wave')
+  assert.deepEqual(compiled, [], 'No composition work before combat')
+  a.sync(true, { sound: true })
+  await turn()
+  for (const voice of ['wave', 'battle', 'boss', 'rest']) {
+    ctx.currentTime += 1
+    a.frame(voice)
+  }
+  assert.deepEqual(compiled, [1])
+  assert.ok(ctx.created.size > 0)
+  a.sync(false, { sound: true })
+  await turn()
+  assert.equal(ctx.created.size, 0)
+  a.sync(true, { sound: true })
+  await turn()
+  a.frame('battle')
+  a.reset(241)
+  assert.equal(ctx.created.size, 0, 'No previous arena notes survive a map switch')
+  a.frame('battle')
+  a.reset(1)
+  a.frame('wave')
+  assert.deepEqual(compiled, [1, 241])
+  assert.equal(cache.size, 2)
 })

@@ -17,7 +17,7 @@
     "check:release": "node scripts/check-release.mjs",
     "build:site": "vite build --mode site --outDir dist/site",
     "smoke:shop": "node scripts/smoke-shop.mjs",
-    "smoke:audio": "node scripts/smoke-audio.mjs"
+    "smoke:audio": "node scripts/smoke-audio.mjs && node scripts/smoke-score.mjs"
   },
   "type": "module",
   "private": true,

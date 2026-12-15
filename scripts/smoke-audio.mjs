@@ -4,17 +4,25 @@ import assert from 'node:assert/strict'
 
 const browser = await launchBrowser()
 const game = await readFile('release/Sunrift.html')
-const module = await readFile('src/sound.js')
+const modules = new Map(
+  await Promise.all(
+    ['sound', 'score', 'campaign', 'expedition'].map(async (name) => [
+      '/' + name + '.js',
+      await readFile('src/' + name + '.js'),
+    ])
+  )
+)
 const page = await browser.newPage({ viewport: { width: 390, height: 640 }, hasTouch: false })
 page.setDefaultTimeout(16000)
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 const act = (id) => '[data-act="' + id + '"]'
-await page.route('https://test.invalid/**', (r) =>
-  r.request().url().endsWith('/sound.js')
-    ? r.fulfill({ contentType: 'application/javascript', body: module })
+await page.route('https://test.invalid/**', (r) => {
+  const content = modules.get(new URL(r.request().url()).pathname)
+  return content
+    ? r.fulfill({ contentType: 'application/javascript', body: content })
     : r.fulfill({ contentType: 'text/html; charset=utf-8', body: game })
-)
+})
 await page.addInitScript(() => {
   const Native = AudioContext
   window.audioContexts = []
@@ -106,7 +114,8 @@ try {
     { sound: true, music: true, effects: false }
   )
   const pcm = await page.evaluate(async () => {
-    const { cueTones, scheduleTone, scoreTones, SLOT } = await import('/sound.js')
+    const { cueTones, scheduleTone, scoreTones } = await import('/sound.js')
+    const { compileScore } = await import('/score.js')
     async function render(tones, seconds) {
       const ctx = new OfflineAudioContext(1, Math.ceil(seconds * 16000), 16000)
       for (const { tone, start = 0 } of tones) scheduleTone(ctx, ctx.destination, tone, start)
@@ -140,23 +149,29 @@ try {
       })
     }
     const score = []
-    for (const mode of ['battle', 'wave', 'boss', 'rest']) {
-      const notes = Array.from({ length: 8 }, (_, beat) =>
-        scoreTones(beat, mode).map(({ tone, level }) => {
-          const weighted = [...tone]
-          weighted[3] *= level
-          return { tone: weighted, start: beat * SLOT }
-        })
-      ).flat()
-      score.push({ mode, ...(await render(notes, 3.2)) })
+    for (const level of [1, 241, 500]) {
+      const chart = compileScore(level)
+      for (const mode of ['battle', 'wave', 'boss', 'rest']) {
+        const notes = Array.from({ length: chart.barSlots * 2 }, (_, beat) =>
+          scoreTones(chart, beat, mode).map(({ tone, level }) => {
+            const weighted = [...tone]
+            weighted[3] *= level
+            return { tone: weighted, start: beat * chart.slotSeconds }
+          })
+        ).flat()
+        score.push({ arena: level, mode, ...(await render(notes, chart.barSlots * 2 * chart.slotSeconds)) })
+      }
     }
     return { cues, score }
   })
   for (const row of [...pcm.cues, ...pcm.score])
     assert.ok(row.rms > 0.002 && row.peak < 0.6, JSON.stringify(row))
-  assert.equal(new Set(pcm.score.map((n) => n.rms.toFixed(5))).size, 4)
-  const rms = Object.fromEntries(pcm.score.map((row) => [row.mode, row.rms]))
-  assert.ok(rms.rest < rms.battle && rms.battle < rms.wave && rms.wave < rms.boss)
+  for (const arena of [1, 241, 500]) {
+    const rows = pcm.score.filter((row) => row.arena === arena)
+    assert.equal(new Set(rows.map((n) => n.rms.toFixed(5))).size, 4)
+    const rms = Object.fromEntries(rows.map((row) => [row.mode, row.rms]))
+    assert.ok(rms.rest < rms.battle && rms.rest < rms.wave && rms.rest < rms.boss, JSON.stringify(rows))
+  }
   assert.notEqual(pcm.cues[0].rms.toFixed(5), pcm.cues[1].rms.toFixed(5))
   assert.deepEqual(errors, [])
   console.log(JSON.stringify(pcm))

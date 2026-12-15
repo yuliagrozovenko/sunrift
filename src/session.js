@@ -87,7 +87,7 @@ export async function session(options) {
     modal.close()
     finished = false
     started = !!options.immediate
-    audio.reset()
+    audio.reset(api.data.level)
     if (!restore) api.data.run = null
     sync()
     game.load(api.data.level, restore ? api.data.run : null)

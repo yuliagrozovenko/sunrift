@@ -1,3 +1,5 @@
+import { createScoreCache } from './score.js'
+
 // Оригинальные тембры Sunrift. Формат ноты: волна, MIDI, длина, уровень, сдвиг, конец глиссандо.
 const fx = {
   start: [
@@ -115,58 +117,22 @@ const urgent = new Set([
 ])
 export const FX_VOICES = 8
 export const MUSIC_VOICES = 12
-export const SLOT = 30 / 92
 export const cueTones = (kind, variant = 0) => {
   const versions = fx[kind]
   return versions ? versions[variant % versions.length] : []
 }
 const mix = {
-  battle: { air: 0.6, battle: 0.6, wave: 0.22, boss: 0, rest: 0 },
-  wave: { air: 0.62, battle: 0.6, wave: 0.9, boss: 0, rest: 0 },
-  boss: { air: 0.52, battle: 0.42, wave: 0.24, boss: 1, rest: 0 },
-  rest: { air: 0.45, battle: 0, wave: 0, boss: 0, rest: 0.58 },
+  battle: { air: 0.65, lead: 0.64, battle: 0.54, wave: 0.14, boss: 0, rest: 0 },
+  wave: { air: 0.65, lead: 0.89, battle: 0.58, wave: 0.88, boss: 0, rest: 0 },
+  boss: { air: 0.66, lead: 0.73, battle: 0.51, wave: 0.23, boss: 1, rest: 0 },
+  rest: { air: 0.4, lead: 0.24, battle: 0, wave: 0, boss: 0, rest: 0.52 },
 }
-const chords = [
-  [50, 57, 65],
-  [46, 53, 60],
-  [48, 55, 62],
-  [45, 52, 60],
-]
 export const soundScene = (wait, boss, sinceWave) =>
   wait ? 'rest' : boss ? 'boss' : sinceWave < 3 ? 'wave' : 'battle'
 
-export function scoreTones(step, mode) {
-  const beat = step % 8
-  const [root, fifth, high] = chords[Math.floor(step / 8) % chords.length]
-  return [
-    [
-      'air',
-      beat === 0
-        ? [
-            ['sine', root, 2.85, 0.081, 0, root, 0.46],
-            ['triangle', fifth, 2.75, 0.042, 0.045, fifth, 0.68],
-          ]
-        : [],
-    ],
-    [
-      'battle',
-      [0, 3, 4, 7].includes(beat)
-        ? [['sine', root - 12, 0.22, beat % 4 === 0 ? 0.087 : 0.04, 0, root - 18]]
-        : [],
-    ],
-    [
-      'wave',
-      [1, 4, 6].includes(beat) ? [['triangle', beat === 4 ? fifth + 12 : high + 12, 0.43, 0.046]] : [],
-    ],
-    ['boss', [0, 2, 5, 6].includes(beat) ? [['triangle', root - 15, 0.38, 0.1, 0, root - 19]] : []],
-    [
-      'rest',
-      [1, 5].includes(beat)
-        ? [['sine', beat === 1 ? high + 12 : fifth + 12, 0.8, 0.056, 0, undefined, 0.15]]
-        : [],
-    ],
-  ].flatMap(([layer, notes]) =>
-    mix[mode][layer] ? notes.map((tone) => ({ layer, tone, level: mix[mode][layer] })) : []
+export function scoreTones(chart, step, mode) {
+  return chart.slots[step % chart.slots.length].flatMap(({ layer, tone }) =>
+    mix[mode][layer] ? [{ layer, tone, level: mix[mode][layer] }] : []
   )
 }
 
@@ -198,7 +164,8 @@ export function createAudio(
   factory = () => {
     const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext
     return Context ? new Context() : null
-  }
+  },
+  cache = createScoreCache()
 ) {
   let context,
     master,
@@ -213,8 +180,11 @@ export function createAudio(
     wantsMusic = false,
     wantsEffects = false,
     wanted = false
-  let mood = null,
+  let arena = 1,
+    chart,
+    mood = null,
     next = null,
+    lastScheduled = null,
     beat = 0
   const sounds = new Set(),
     score = new Set()
@@ -297,11 +267,13 @@ export function createAudio(
       pending = null
     }
   }
-  function reset() {
+  function reset(level = 1) {
     forget(score)
     forget(sounds)
+    if (level !== arena) chart = null
+    arena = level
     beat = 0
-    next = null
+    next = lastScheduled = null
     mood = null
     rotation.clear()
   }
@@ -319,8 +291,10 @@ export function createAudio(
       gain(music, a ? 0.74 : 0)
       if (!a) {
         forget(score)
-        next = null
-        beat -= beat % 8
+        // Запланирован максимум один будущий слот. Если он не прозвучал,
+        // после паузы возвращаем его, а не теряем долю ритма.
+        if (lastScheduled !== null && lastScheduled > context.currentTime && beat > 0) beat--
+        next = lastScheduled = null
       }
     }
     if (b !== wantsEffects || fresh) {
@@ -343,15 +317,17 @@ export function createAudio(
   function frame(mode) {
     if (!context || context.state !== 'running' || !wantsMusic || !wanted) return
     const now = context.currentTime
+    chart ??= cache.get(arena)
     if (mode !== mood) {
       mood = mode
       for (const [layer, amount] of Object.entries(mix[mode])) gain(layers[layer], amount, 0.12)
     }
     if (next === null || next < now - 0.09) next = now + 0.016
     while (next < now + 0.105) {
-      for (const { layer, tone } of scoreTones(beat, mood))
-        voice(score, MUSIC_VOICES, layers[layer], tone, next)
-      next += SLOT
+      for (const { layer, tone } of chart.slots[beat % chart.slots.length])
+        if (mix[mood][layer]) voice(score, MUSIC_VOICES, layers[layer], tone, next)
+      lastScheduled = next
+      next += chart.slotSeconds
       beat++
     }
   }
