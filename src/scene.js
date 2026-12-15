@@ -20,9 +20,9 @@ export async function scene(canvas, colors) {
   world.add(camera, sun, ambient, court)
   const sky = await new T.TextureLoader().loadAsync(skyURL)
   sky.colorSpace = T.SRGBColorSpace
-  sky.wrapS = T.RepeatWrapping
+  // Края исходной панорамы не бесшовны: вторая половина неба идёт зеркально.
+  sky.wrapS = T.MirroredRepeatWrapping
   sky.repeat.x = -2
-  sky.offset.x = 0.26
   const panorama = new T.Mesh(
     new T.CylinderGeometry(82, 82, 130, 80, 1, true),
     new T.MeshBasicMaterial({ map: sky, side: T.BackSide, fog: false })
@@ -106,13 +106,16 @@ export async function scene(canvas, colors) {
     new T.OctahedronGeometry(0.42),
     new T.MeshStandardMaterial({ emissive: 0xdd7402, color: 0xffea5e, flatShading: true })
   )
-  const facets = new T.Group()
+  // Положение граней относительно святилища постоянно. Само кольцо всё ещё
+  // двигается целиком, а цвет берётся из общего материала маяка.
+  const facets = new T.InstancedMesh(marker.geometry, marker.material, 6)
   templeRing.add(marker, facets)
   for (let i = 0; i < 6; i++) {
     const dot = marker.clone()
     dot.position.set(Math.sin((tau * i) / 6) * 2.12, 0.13, Math.cos((tau * i) / 6) * 2.12)
     dot.scale.set(0.36, 0.7, 0.36)
-    facets.add(dot)
+    dot.updateMatrix()
+    facets.setMatrixAt(i, dot.matrix)
   }
   world.add(templeRing)
   const motes = new Float32Array(150 * 3)
@@ -138,13 +141,16 @@ export async function scene(canvas, colors) {
     new T.OctahedronGeometry(0.42),
     new T.MeshStandardMaterial({ color: 0xffae14, emissive: 0x934314, flatShading: true })
   )
+  const runes = new T.InstancedMesh(rune.geometry, rune.material, 16)
+  gate.add(runes)
   for (let i = 0; i < 16; i++) {
     const a = (tau * i) / 16,
       g = rune.clone()
     g.position.set(Math.sin(a) * 4.1, Math.cos(a) * 4.1, 0)
     g.rotation.z = -a
     g.scale.y = i % 2 ? 0.9 : 1.9
-    gate.add(g)
+    g.updateMatrix()
+    runes.setMatrixAt(i, g.matrix)
   }
   const moon = new T.Mesh(new T.CircleGeometry(3.62, 48), new T.MeshBasicMaterial({ color: 0x32134e }))
   const corona = new T.Mesh(new T.RingGeometry(3.55, 3.8, 48), new T.MeshBasicMaterial({ color: 0xe98eff }))
@@ -223,7 +229,7 @@ export async function scene(canvas, colors) {
     panorama.rotation.y = c * 0.36
     panorama.material.color.set([0xffffff, 0xffddb5, 0xb7e6ff, 0xecc4ff, 0xacc7ff][c % 5])
     drift.material.color.set([0xffdf8d, 0xffb49c, 0xafffff, 0xf2abff, 0xb4e3ff][c % 5])
-    sky.offset.x = (0.26 + 0.031 * c) % 1
+    sky.offset.x = 1 + ((0.26 + 0.031 * c) % 1)
     if (landmark) landmark.visible = false
     landmark = null
     floor.material.color.set(0xffffff)
@@ -421,8 +427,14 @@ export async function scene(canvas, colors) {
       templeRing.position.set(sigil.x, 0.066, sigil.z)
       templeRing.rotation.y = anim * 0.64
       base.visible = !preview
-      facets.rotation.y = fall * Math.PI
-      facets.position.y = fall * 2.4
+      // Грани слетаются к центру по мере набора печати. Если выйти из
+      // святилища, движение плавно разворачивается по реальному заряду.
+      const progress = still || preview ? 0 : sigil.charge
+      const gather = progress * progress * (3 - 2 * progress)
+      const radius = 1 - gather * 0.55
+      facets.scale.set(radius, 1, radius)
+      facets.rotation.y = (fall + gather * 0.5) * Math.PI
+      facets.position.y = fall * 2.4 + gather * 1.05
       marker.rotation.y = anim * 2.7
       marker.position.y = 1.35 + Math.sin(anim * 3) * 0.17 + fall * 2.4
       marker.material.emissive.set(preview ? 0x007eaa : 0xdd7402)

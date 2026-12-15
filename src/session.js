@@ -2,6 +2,7 @@ import { boutique } from './boutique.js'
 import { connect, storage } from './platform.js'
 import { contract, win, LEVELS, chapters, chapter } from './campaign.js'
 import { KITS, ROUTE, kitChoices } from './sortie.js'
+import { atlas, atlasContent } from './atlas.js'
 import { guideContent } from './field-guide.js'
 import { createAudio } from './sound.js'
 export const $ = (id) => document.getElementById(id)
@@ -313,6 +314,47 @@ export async function session(options) {
     }
     result()
   }
+  function selectLevel(level, cancel) {
+    if (level > api.data.stars.length + 1 || level > LEVELS || level < 1) return
+    if (level === api.data.level && !finished) {
+      resume()
+      return
+    }
+    const go = () => {
+      api.data.level = level
+      load()
+    }
+    if (started && !finished) {
+      show(
+        'Сменить этап?',
+        '<p>Текущая партия завершится.</p>' + button('yes', 'Перейти', 'primary') + button('no', 'Отмена'),
+        { yes: go, no: cancel },
+        cancel
+      )
+      focusAction('no')
+    } else go()
+  }
+  function showAtlas(back, filter = 'stars', from = api.data.level, focus = filter) {
+    const summary = atlas(api.data, filter, from)
+    const { level, previous, next, total } = summary
+    const handlers = {
+      stars: () => showAtlas(back, 'stars', level),
+      medals: () => showAtlas(back, 'medals', level),
+      back,
+    }
+    let actions = button('back', 'К карте')
+    if (level) {
+      if (total > 1) {
+        handlers.older = () => showAtlas(back, filter, previous, 'older')
+        handlers.newer = () => showAtlas(back, filter, next, 'newer')
+      }
+      handlers.open = () => selectLevel(level, () => showAtlas(back, filter, level, 'open'))
+      const label = started && !finished && level === api.data.level ? 'Продолжить бой' : 'К арене ' + level
+      actions += button('open', label, 'primary')
+    }
+    show('Звёздный атлас', atlasContent(summary, actions), handlers, back)
+    modal.querySelector('[data-act="' + focus + '"]')?.focus()
+  }
   function stages(page = chapter(api.data.level), back = menu) {
     const pages = chapters.length
     const { first, last } = chapters[page]
@@ -321,6 +363,7 @@ export async function session(options) {
       modal.querySelector(selector)?.focus()
     }
     const handlers = {
+      atlas: () => showAtlas(() => focusMap(page, '[data-act="atlas"]'), 'stars', first),
       prev: () => focusMap((page + pages - 1) % pages, '[data-act="prev"]'),
       next: () => focusMap((page + 1) % pages, '[data-act="next"]'),
       back,
@@ -328,26 +371,7 @@ export async function session(options) {
     const levels = Array.from({ length: last - first + 1 }, (_, i) => {
       const level = first + i
       if (level > api.data.stars.length + 1) return `<button disabled>${level}</button>`
-      handlers[level] = () => {
-        if (level === api.data.level && !finished) {
-          resume()
-          return
-        }
-        const go = () => {
-          api.data.level = level
-          load()
-        }
-        if (started && !finished)
-          show(
-            'Сменить этап?',
-            `<p>Текущая партия завершится.</p>` +
-              button('yes', 'Перейти', 'primary') +
-              button('no', 'Отмена'),
-            { yes: go, no: () => stages(page, back) },
-            () => stages(page, back)
-          )
-        else go()
-      }
+      handlers[level] = () => selectLevel(level, () => focusMap(page, '[data-act="' + level + '"]'))
       return button(
         level,
         level + '<small>' + '★'.repeat(api.data.stars[level - 1] || 0) + '</small>',
@@ -364,6 +388,7 @@ export async function session(options) {
         <select id="chapterJump" aria-label="Перейти к главе" title="Глава ${page + 1} из ${pages}">${choices}</select>
         <button data-act="next" aria-label="Следующая глава">›</button>
       </div>
+      ${button('atlas', 'Звёздный атлас', 'atlas-link')}
       <p class="chapterRange">Арены ${first}–${last}</p>
       <div class="levels">${levels}</div>
       <p>◆ Знаки солнца · ${api.data.medals?.length || 0} / ${LEVELS}</p>` + button('back', 'Назад'),

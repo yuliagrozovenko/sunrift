@@ -59,17 +59,20 @@ function clock() {
 }
 let reads = 0
 const built = []
+const watchSlots = (slots) =>
+  new Proxy(slots, {
+    get(rows, key) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) ++reads
+      return Reflect.get(rows, key)
+    },
+  })
 const cache = createScoreCache((id) => {
   built.push(id)
   const score = compileScore(id)
   return {
     ...score,
-    slots: new Proxy(score.slots, {
-      get(slots, key) {
-        if (typeof key === 'string' && /^\d+$/.test(key)) ++reads
-        return Reflect.get(slots, key)
-      },
-    }),
+    slots: watchSlots(score.slots),
+    replySlots: watchSlots(score.replySlots),
   }
 })
 let maxCache = 0

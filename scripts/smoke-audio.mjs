@@ -151,27 +151,35 @@ try {
     const score = []
     for (const level of [1, 241, 500]) {
       const chart = compileScore(level)
-      for (const mode of ['battle', 'wave', 'boss', 'rest']) {
-        const notes = Array.from({ length: chart.barSlots * 2 }, (_, beat) =>
-          scoreTones(chart, beat, mode).map(({ tone, level }) => {
-            const weighted = [...tone]
-            weighted[3] *= level
-            return { tone: weighted, start: beat * chart.slotSeconds }
+      for (const section of [0, 1])
+        for (const mode of ['battle', 'wave', 'boss', 'rest']) {
+          const notes = Array.from({ length: chart.barSlots * 2 }, (_, beat) =>
+            scoreTones(chart, section * chart.slots.length + beat, mode).map(({ tone, level }) => {
+              const weighted = [...tone]
+              weighted[3] *= level
+              return { tone: weighted, start: beat * chart.slotSeconds }
+            })
+          ).flat()
+          score.push({
+            arena: level,
+            section,
+            mode,
+            ...(await render(notes, chart.barSlots * 2 * chart.slotSeconds)),
           })
-        ).flat()
-        score.push({ arena: level, mode, ...(await render(notes, chart.barSlots * 2 * chart.slotSeconds)) })
-      }
+        }
     }
     return { cues, score }
   })
   for (const row of [...pcm.cues, ...pcm.score])
     assert.ok(row.rms > 0.002 && row.peak < 0.6, JSON.stringify(row))
-  for (const arena of [1, 241, 500]) {
-    const rows = pcm.score.filter((row) => row.arena === arena)
-    assert.equal(new Set(rows.map((n) => n.rms.toFixed(5))).size, 4)
-    const rms = Object.fromEntries(rows.map((row) => [row.mode, row.rms]))
-    assert.ok(rms.rest < rms.battle && rms.rest < rms.wave && rms.rest < rms.boss, JSON.stringify(rows))
-  }
+  for (const arena of [1, 241, 500])
+    for (const section of [0, 1]) {
+      const rows = pcm.score.filter((row) => row.arena === arena && row.section === section)
+      assert.equal(rows.length, 4)
+      assert.equal(new Set(rows.map((n) => n.rms.toFixed(5))).size, 4)
+      const rms = Object.fromEntries(rows.map((row) => [row.mode, row.rms]))
+      assert.ok(rms.rest < rms.battle && rms.rest < rms.wave && rms.rest < rms.boss, JSON.stringify(rows))
+    }
   assert.notEqual(pcm.cues[0].rms.toFixed(5), pcm.cues[1].rms.toFixed(5))
   assert.deepEqual(errors, [])
   console.log(JSON.stringify(pcm))

@@ -71,8 +71,10 @@ async function open(
       return route.fulfill({
         contentType: 'text/javascript',
         body: `
-      window.calls=[]; window.events={}
+      window.calls=[]; window.events={};window.languageReads=[]
+      document.documentElement.lang='und'
       window.YaGames={init:async()=>({
+        environment:{ i18n: {get lang(){window.languageReads.push([window.calls.length,document.getElementById('stage')?.textContent||'']);return '${mode === 'yandex' ? 'ru' : 'en'}'}}},
         on:(k,fn)=>window.events[k]=fn,
         features:{LoadingAPI:{ready:()=>calls.push('ready')},GameplayAPI:{start:()=>calls.push('start'),stop:()=>calls.push('stop')}},
         auth:{openAuthDialog:async()=>{if(window.cancelLogin)throw new Error('Cancel');localStorage.auth='true'}},
@@ -545,6 +547,8 @@ try {
       for (const method of ['Init', 'StorageGet', 'StorageSet', 'CheckNativeAds', 'ShowNativeAds'])
         assert.ok(calls.includes('VKWebApp' + method), method)
     } else {
+      assert.deepEqual(await p.evaluate(() => window.languageReads), [[0, '']])
+      assert.equal(await p.getAttribute('html', 'lang'), 'ru')
       await click('login')
       await p.waitForSelector('dialog', { state: 'hidden' })
       await p.click('#menu')

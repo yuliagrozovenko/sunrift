@@ -31,7 +31,7 @@ try {
       const { scheduleTone, scoreTones } = await import('/sound.js')
       const { chapters } = await import('/campaign.js')
       const s = compileScore(level),
-        seconds = 6,
+        seconds = Math.ceil(s.slotSeconds * s.barSlots * 8),
         rate = 22050
       const ctx = new OfflineAudioContext(1, rate * seconds, rate)
       const sum = ctx.createGain()

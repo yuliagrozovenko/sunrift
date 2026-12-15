@@ -149,7 +149,52 @@ export function compileScore(level) {
       add(start + place(bossOffset), 'boss', ['triangle', bass + 1, 0.29, i % 2 ? 0.077 : 0.09, 0, bass - 4])
     }
   }
+  // Вторая четвёрка тактов: опора и пульс остаются, новые ноты вступают
+  // после доли. Раскрываем обращённый мотив, затем разрешаем его в тонику.
+  // Не строим новые массивы на звуковом тике и не расходуем RNG симуляции.
+  const replySlots = slots.map((rows) =>
+    rows.filter(({ layer }) => layer === 'air' || layer === 'boss' || layer === 'battle')
+  )
+  for (let bar = 0; bar < 4; bar++) {
+    const response = [
+      [1, 4, 8, 11, 14],
+      [0, 3, 7, 11, 15],
+      [2, 5, 7, 10, 13],
+      [0, 4, 6, 9, 12],
+    ][(local + chapterId + bar) % 4].map(place)
+    const direction = bar === 1 || bar === 2 ? -1 : 1
+    const anchor = [4, 2, 4, 0][bar]
+    for (const [i, slot] of response.entries()) {
+      const source = phrase[bar * 6 + (bar === 3 ? i : 5 - i)]
+      const degree =
+        bar === 3 && i >= 3
+          ? i === 3
+            ? 1
+            : 0
+          : Math.max(-4, Math.min(8, anchor + direction * (source.degree - 2)))
+      const pitch = pitchAt(degree)
+      const length = (response[i + 1] ?? barSlots) - slot
+      const at = bar * barSlots + slot
+      const addReply = (layer, tone) =>
+        replySlots[at].push(Object.freeze({ layer, tone: Object.freeze(tone) }))
+      const timbre = i === 0 || i === 3 ? 'triangle' : 'sine'
+      addReply('lead', [
+        timbre,
+        pitch,
+        (length + 0.16) * slotSeconds,
+        i === 0 || i === 3 ? 0.068 : 0.054,
+        0,
+        pitch,
+        0.046,
+      ])
+      if (i === 0 || i === 3)
+        addReply('wave', ['sine', pitchAt(degree + 2), slotSeconds * 2.3, 0.042, slotSeconds * 0.55])
+      if (i === 1 || i === 4)
+        addReply('rest', ['sine', pitch + 12, slotSeconds * 3.6, 0.039, 0.04, pitch + 12, 0.15])
+    }
+  }
   return Object.freeze({
+    replySlots: Object.freeze(replySlots.map(Object.freeze)),
     level,
     chapter: chapterId,
     bpm,

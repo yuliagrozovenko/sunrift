@@ -67,6 +67,39 @@ function shrineAt(s, wave) {
     used: false,
   }
 }
+// Карточка повтора и реальные волны должны использовать одни и те же условия.
+export const STAR_HEALTH = 65
+function waveSize({ level, rank, plan }, wave) {
+  if (!plan) return 4 + Math.floor(rank * 6) + wave + (level % 3 === 0 ? 1 : 0)
+  return (
+    5 +
+    wave +
+    Math.floor(plan.chapter / 5) +
+    Number(plan.leg >= 2) +
+    Number(plan.beat >= 2) +
+    Number(plan.chapter >= 13)
+  )
+}
+
+function starSeconds(s, kills) {
+  return s.plan
+    ? Math.ceil(
+        (s.waves - 1) * WAVE_BREAK +
+          (s.plan.finale ? 6.5 : 2.5) +
+          kills * (s.plan.chapter < 11 ? 0.65 : 0.59) +
+          s.waves * 1.1
+      )
+    : kills * 2.6 + 10
+}
+
+export function replayGoals(level) {
+  // Отдельная арена с собственным RNG: просмотр не меняет прерванный бой.
+  const s = arena(level)
+  let enemies = 0
+  for (let wave = 1; wave <= s.waves; wave++) enemies += waveSize(s, wave)
+  // Результат округляет время игрока вверх, а старые лимиты бывают дробными.
+  return { seconds: Math.floor(starSeconds(s, enemies)), waves: s.waves, seals: s.sealGoal }
+}
 function spawn(s) {
   s.wave++
   s.shrine = s.nextShrine ?? shrineAt(s, s.wave)
@@ -76,7 +109,7 @@ function spawn(s) {
     return
   }
   const first = s.wave === 1
-  const n = 4 + Math.floor(s.rank * 6) + s.wave + (s.level % 3 === 0 ? 1 : 0)
+  const n = waveSize(s, s.wave)
   const boss = s.level % 5 === 0 && s.wave === s.waves
   const rot = s.hero.yaw
   for (let i = 0; i < n; i++) {
@@ -129,13 +162,7 @@ function spawn(s) {
 }
 function spawnExpedition(s) {
   const { plan, wave, waves, hero } = s
-  const n =
-    5 +
-    wave +
-    Math.floor(plan.chapter / 5) +
-    Number(plan.leg >= 2) +
-    Number(plan.beat >= 2) +
-    Number(plan.chapter >= 13)
+  const n = waveSize(s, wave)
   const boss = plan.finale && wave === waves
   for (let i = 0; i < n; ++i) {
     // В финале к титану присоединяется главный противник главы.
@@ -482,16 +509,9 @@ export function step(s, input, dt, emit = () => {}) {
     s.hazard = null
     if (s.wave === s.waves) {
       const time = Math.ceil(s.elapsed)
-      const target = s.plan
-        ? Math.ceil(
-            (s.waves - 1) * WAVE_BREAK +
-              (s.plan.finale ? 6.5 : 2.5) +
-              s.kills * (s.plan.chapter < 11 ? 0.65 : 0.59) +
-              s.waves * 1.1
-          )
-        : s.kills * 2.6 + 10
+      const target = starSeconds(s, s.kills)
       s.result = {
-        stars: 1 + Number(s.hp >= 65) + Number(time <= target),
+        stars: 1 + Number(s.hp >= STAR_HEALTH) + Number(time <= target),
         text: `${time} с${s.plan ? ' / ' + target + ' с на звезду' : ''} · Побеждено ${s.kills} · Здоровье ${s.hp}`,
       }
     } else if (!s.wait) {

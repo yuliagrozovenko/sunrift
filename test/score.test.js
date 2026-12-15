@@ -60,3 +60,37 @@ test('the cache is bounded, refreshes the most recently played arena, and proves
   assert.deepEqual(compiled, [1, 2, 3, 4, 500, 2])
   assert.throws(() => compileScore(501), RangeError)
 })
+
+test('500 distinct reply motifs close on the tonic, preserve the backing and loop into A', async () => {
+  const { scoreTones } = await import('../src/sound.js')
+  const melodies = new Set()
+  for (let n = 1; n <= LEVELS; n++) {
+    const chart = compileScore(n)
+    const { slots, replySlots } = chart
+    assert.equal(replySlots.length, slots.length)
+    const lead = replySlots
+      .flat()
+      .filter(({ layer }) => layer === 'lead')
+      .map(({ tone }) => tone[1])
+    assert.equal(lead.length, 20)
+    assert.equal(lead.at(-1), chart.phrase.at(-1).pitch)
+    melodies.add(JSON.stringify(lead.map((n) => n - lead.at(-1))))
+    for (const [i, notes] of replySlots.entries()) {
+      assert.ok(Object.isFrozen(notes))
+      for (const row of notes) {
+        const { tone, layer } = row
+        assert.ok(Object.isFrozen(tone))
+        assert.ok(tone[2] > (tone[6] ?? 0.012))
+        assert.ok(tone[3] > 0 && tone[3] <= 0.1)
+        if (['air', 'battle', 'boss'].includes(layer)) assert.ok(slots[i].includes(row))
+      }
+      const score = (step) => scoreTones(chart, step, 'wave').map(({ tone }) => tone)
+      assert.deepEqual(
+        score(slots.length + i),
+        notes.filter(({ layer }) => layer !== 'boss' && layer !== 'rest').map(({ tone }) => tone)
+      )
+      assert.deepEqual(score(2 * slots.length + i), score(i))
+    }
+  }
+  assert.equal(melodies.size, LEVELS)
+})

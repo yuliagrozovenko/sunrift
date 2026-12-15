@@ -48,9 +48,14 @@ export async function yandex(window, paid, pause) {
   // В варианте с рекламой исключаем обработчики покупок ещё при сборке, включая повторный вход.
   const storeEnabled = import.meta.env?.MODE !== 'yandex-ads' && paid
   const sdk = await limit(window.YaGames.init())
+  // Выбираем только заявленные переводы до загрузки профиля и первой арены.
+  const locales = [{ lang: 'ru', service: 'Яндекс Игры' }]
+  const requested = sdk.environment?.i18n?.lang
+  const locale = locales.find((row) => row.lang === requested) ?? locales[0]
+  if (window.document) window.document.documentElement.lang = locale.lang
   const platform = basic()
   platform.identity = 'ya'
-  platform.service = 'Яндекс Игры'
+  platform.service = locale.service
   sdk.on?.('game_api_pause', () => pause('sdk', true))
   sdk.on?.('game_api_resume', () => pause('sdk', false))
   platform.ready = () => sdk.features?.LoadingAPI?.ready()

@@ -130,8 +130,14 @@ const mix = {
 export const soundScene = (wait, boss, sinceWave) =>
   wait ? 'rest' : boss ? 'boss' : sinceWave < 3 ? 'wave' : 'battle'
 
+function scoreSlot(chart, step) {
+  const count = chart.slots.length
+  const bars = step % (count * 2) < count ? chart.slots : chart.replySlots
+  return bars[step % count]
+}
+
 export function scoreTones(chart, step, mode) {
-  return chart.slots[step % chart.slots.length].flatMap(({ layer, tone }) =>
+  return scoreSlot(chart, step).flatMap(({ layer, tone }) =>
     mix[mode][layer] ? [{ layer, tone, level: mix[mode][layer] }] : []
   )
 }
@@ -324,7 +330,7 @@ export function createAudio(
     }
     if (next === null || next < now - 0.09) next = now + 0.016
     while (next < now + 0.105) {
-      for (const { layer, tone } of chart.slots[beat % chart.slots.length])
+      for (const { layer, tone } of scoreSlot(chart, beat))
         if (mix[mood][layer]) voice(score, MUSIC_VOICES, layers[layer], tone, next)
       lastScheduled = next
       next += chart.slotSeconds

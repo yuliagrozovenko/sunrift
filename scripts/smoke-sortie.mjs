@@ -172,6 +172,12 @@ async function exercise(kit, touch) {
             if (!boss.hidden) bosses.add(boss.textContent.trim())
             if (document.getElementById('note').textContent.includes('Выйдите из круга')) warning = true
           }
+          // После длинного синхронного повтора SwiftShader всё ещё может
+          // рисовать сотни кадров. Сначала дожидаемся конца реальной очереди
+          // WebGL, иначе следующая проверка DOM истекает в ожидании GPU.
+          const gl = document.querySelector('#scene').getContext('webgl2')
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+          if (gl.isContextLost()) throw new Error('Lost WebGL context during sortie')
           return { bosses: [...bosses], warning }
         }
       },
