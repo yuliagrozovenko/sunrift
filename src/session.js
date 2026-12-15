@@ -1,6 +1,6 @@
 import { boutique } from './boutique.js'
 import { connect, storage } from './platform.js'
-import { contract, win, LEVELS, CHAPTER, chapter } from './campaign.js'
+import { contract, win, LEVELS, chapters, chapter } from './campaign.js'
 export const $ = (id) => document.getElementById(id)
 export function label(id, value) {
   const el = $(id)
@@ -163,14 +163,19 @@ export async function session(options) {
     result()
   }
   function stages(page = chapter(api.data.level), back = menu) {
-    const pages = options.chapters.length
+    const pages = chapters.length
+    const { first, last } = chapters[page]
+    const focusMap = (page, selector) => {
+      stages(page, back)
+      modal.querySelector(selector)?.focus()
+    }
     const handlers = {
-      prev: () => stages((page + pages - 1) % pages, back),
-      next: () => stages((page + 1) % pages, back),
+      prev: () => focusMap((page + pages - 1) % pages, '[data-act="prev"]'),
+      next: () => focusMap((page + 1) % pages, '[data-act="next"]'),
       back,
     }
-    const levels = Array.from({ length: CHAPTER }, (_, i) => {
-      const level = page * CHAPTER + i + 1
+    const levels = Array.from({ length: last - first + 1 }, (_, i) => {
+      const level = first + i
       if (level > api.data.stars.length + 1) return `<button disabled>${level}</button>`
       handlers[level] = () => {
         if (level === api.data.level && !finished) {
@@ -198,13 +203,26 @@ export async function session(options) {
         (api.data.level === level ? 'primary' : '') + (api.data.medals?.includes(level) ? ' contract' : '')
       )
     }).join('')
+    const choices = chapters
+      .map(({ name }, i) => `<option value="${i}"${i === page ? ' selected' : ''}>${name}</option>`)
+      .join('')
     show(
       options.map,
-      `<div class="pages">${button('prev', '‹')}<b>${options.chapters[page]}</b>${button('next', '›')}</div><div class="levels">${levels}</div><p>◆ Знаки солнца · ${api.data.medals?.length || 0} / 160</p>` +
-        button('back', 'Назад'),
+      `<div class="pages">
+        <button data-act="prev" aria-label="Предыдущая глава">‹</button>
+        <select id="chapterJump" aria-label="Перейти к главе" title="Глава ${page + 1} из ${pages}">${choices}</select>
+        <button data-act="next" aria-label="Следующая глава">›</button>
+      </div>
+      <p class="chapterRange">Арены ${first}–${last}</p>
+      <div class="levels">${levels}</div>
+      <p>◆ Знаки солнца · ${api.data.medals?.length || 0} / ${LEVELS}</p>` + button('back', 'Назад'),
       handlers,
       back
     )
+    modal.querySelector('#chapterJump').addEventListener('change', (event) => {
+      const target = Number(event.currentTarget.value)
+      if (Number.isInteger(target) && target >= 0 && target < pages) focusMap(target, '#chapterJump')
+    })
   }
   async function outside(work, after) {
     if (pending) return
@@ -222,6 +240,15 @@ export async function session(options) {
     after(message)
   }
   function shop(back = menu, message = '') {
+    if (store.awaitingSync || store.blockedLocal) {
+      return show(
+        options.shop,
+        '<p>Пока сохранение не подтверждено, покупки, перевод и реклама недоступны.</p>' +
+          button('back', 'Назад', 'primary'),
+        { back },
+        back
+      )
+    }
     const prices = [0, 50, 120, 240]
     const s = api.data
     const actions = { back }
@@ -347,7 +374,15 @@ export async function session(options) {
       },
       resume
     )
-    $('who').textContent = sdk.conflict ? 'Профиль обновлён на другом устройстве. Перезапустите игру.' : who
+    $('who').textContent = store.awaitingSync
+      ? 'Облако не подтвердило полный прогресс. Локальная копия сохранена; изменения пока не записываются.'
+      : sdk.conflict
+        ? 'Профиль обновлён на другом устройстве. Перезапустите игру.'
+        : store.blockedLocal
+          ? 'Сохранение не распознано. Новые партии не изменят сохранённую копию.'
+          : sdk.progressUnavailable
+            ? 'Облачный прогресс недоступен. Игра идёт без синхронизации.'
+            : who
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && active && !options.immediate) menu()

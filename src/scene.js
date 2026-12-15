@@ -1,7 +1,7 @@
 import { chapter } from './campaign.js'
 import * as T from 'three'
-import { temple, prism, sentinel, gift } from './models.js'
-import { activeShrine, height, WAVE_BREAK } from './game.js'
+import { temple, prism, sentinel, gift, vista, vistas } from './models.js'
+import { activeShrine, height, WAVE_BREAK, LANCE } from './game.js'
 import skyURL from './art/sky.webp'
 const tau = 2 * Math.PI
 export async function scene(canvas, colors) {
@@ -13,7 +13,11 @@ export async function scene(canvas, colors) {
   const sun = new T.DirectionalLight(0xffeed9, 2.4)
   sun.position.set(-5, 9, 4)
   const ambient = new T.HemisphereLight(0xfffaff, 0xffd0c0, 1.51)
-  world.add(camera, sun, ambient, temple())
+  const court = temple()
+  const floor = court.getObjectByName('stoneFloor')
+  const scenery = new Map()
+  let landmark
+  world.add(camera, sun, ambient, court)
   const sky = await new T.TextureLoader().loadAsync(skyURL)
   sky.colorSpace = T.SRGBColorSpace
   sky.wrapS = T.RepeatWrapping
@@ -33,6 +37,62 @@ export async function scene(canvas, colors) {
   border.rotation.x = danger.rotation.x = -Math.PI / 2
   border.position.y = 0.024
   world.add(border, danger)
+  const emberMat = new T.MeshBasicMaterial({
+    color: 0xff6945,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+  })
+  const edgeMat = new T.MeshBasicMaterial({
+    color: 0xffbb95,
+    transparent: true,
+    opacity: 0.89,
+    depthWrite: false,
+  })
+  const edge = new T.RingGeometry(0.94, 1, 48)
+  function hazardRim(inner) {
+    const body = new T.Group()
+    const fill = new T.Mesh(inner ? new T.RingGeometry(inner, 1, 48) : new T.CircleGeometry(1, 48), emberMat)
+    body.add(fill, new T.Mesh(edge, edgeMat))
+    if (inner) {
+      const rim = new T.Mesh(edge, edgeMat)
+      rim.scale.setScalar(inner + 0.038)
+      body.add(rim)
+    }
+    body.rotation.x = -Math.PI / 2
+    body.visible = false
+    world.add(body)
+    return body
+  }
+  const hazardHalo = hazardRim(0.7)
+  const hazardDots = Array.from({ length: 3 }, () => hazardRim(0))
+  const laneMat = new T.MeshBasicMaterial({
+    color: 0xffa970,
+    transparent: true,
+    opacity: 0.73,
+    depthWrite: false,
+  })
+  const laneTrack = new T.PlaneGeometry(LANCE.reach * 2, LANCE.speed * LANCE.rush)
+  const laneFill = new T.MeshBasicMaterial({
+    color: 0xd74550,
+    transparent: true,
+    opacity: 0.37,
+    depthWrite: false,
+  })
+  const laneTicks = new T.PlaneGeometry(LANCE.reach * 2.06, 0.09)
+  function lane() {
+    const body = new T.Group()
+    const fill = new T.Mesh(laneTrack, laneFill)
+    fill.rotation.x = -Math.PI / 2
+    body.add(fill)
+    for (let i = -2; i <= 2; ++i) {
+      const tick = new T.Mesh(laneTicks, laneMat)
+      tick.rotation.x = -Math.PI / 2
+      tick.position.set(0, 0.003, i * 1.18)
+      body.add(tick)
+    }
+    return body
+  }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const templeRing = new T.Group()
   const bronze = new T.MeshBasicMaterial({ color: 0xffcf46, side: T.DoubleSide })
@@ -153,7 +213,7 @@ export async function scene(canvas, colors) {
   function reset(s) {
     for (const p of sparks) p.visible = false
     shock = rayTime = -10
-    border.scale.setScalar(s.limit)
+    border.scale.set(s.limit, s.limit * (s.plan?.aspect ?? 1), 1)
     gate.rotation.z = 0
     const c = chapter(s.level)
     portal.color.setHSL((0.49 + c * 0.09) % 1, 1, 0.62)
@@ -161,7 +221,31 @@ export async function scene(canvas, colors) {
     panorama.rotation.y = c * 0.36
     panorama.material.color.set([0xffffff, 0xffddb5, 0xb7e6ff, 0xecc4ff, 0xacc7ff][c % 5])
     drift.material.color.set([0xffdf8d, 0xffb49c, 0xafffff, 0xf2abff, 0xb4e3ff][c % 5])
-    sky.offset.x = 0.26 + 0.031 * c
+    sky.offset.x = (0.26 + 0.031 * c) % 1
+    if (landmark) landmark.visible = false
+    landmark = null
+    floor.material.color.set(0xffffff)
+    world.fog.color.set(0xffda99)
+    border.material.color.set(0x077a86)
+    if (s.plan) {
+      const { theme, shift } = s.plan
+      const colors = vistas[theme]
+      if (!scenery.has(theme)) {
+        const detail = vista(theme)
+        scenery.set(theme, detail)
+        world.add(detail)
+      }
+      landmark = scenery.get(theme)
+      landmark.visible = true
+      landmark.rotation.y = shift * 0.36
+      floor.material.color.set(colors.floor)
+      world.fog.color.set(colors.fog)
+      border.material.color.set(colors.trim)
+      portal.color.set(colors.trim)
+      sun.color.set(colors.light)
+      drift.material.color.set(colors.trim)
+      panorama.material.color.set(colors.sky)
+    }
   }
   function emit(s, kind, e) {
     const h = s.hero
@@ -180,8 +264,8 @@ export async function scene(canvas, colors) {
       shock = s.elapsed
       blast.position.set(h.x, 0.65, h.z)
     }
-    if (!reduced.matches && (kind === 'burst' || (kind === 'light' && e))) {
-      for (let i = 0; i < (kind === 'burst' ? 15 : 4); i++) {
+    if (!reduced.matches && (kind === 'burst' || kind === 'ward' || (kind === 'light' && e))) {
+      for (let i = 0; i < (kind === 'burst' ? 15 : kind === 'ward' ? 7 : 4); i++) {
         const p = sparks[index++ % sparks.length]
         p.visible = true
         p.userData = {
@@ -196,22 +280,47 @@ export async function scene(canvas, colors) {
       }
     }
   }
-  function actor(e, type, y, scale, rot = 0) {
+  function removeActor(a) {
+    world.remove(a.model, a.shade)
+    if (a.lane) world.remove(a.lane)
+  }
+  function orb(split) {
+    const shell = new T.Mesh(
+      new T.IcosahedronGeometry(split ? 0.31 : 0.39),
+      new T.MeshBasicMaterial({ color: split ? 0xff80c8 : 0xff2646 })
+    )
+    const halo = new T.Mesh(
+      new T.TorusGeometry(split ? 0.42 : 0.44, 0.031, 5, 16),
+      new T.MeshBasicMaterial({ color: split ? 0xffd0eb : 0xff8a82 })
+    )
+    halo.name = 'badge'
+    shell.add(halo)
+    return shell
+  }
+  function actor(e, type, y, scale, rot = 0, anim = 0, still = false) {
     let a = live.get(e.id)
     if (a && a.type !== type) {
-      world.remove(a.model, a.shade)
+      removeActor(a)
       a = null
     }
     if (!a) {
       if (!pool[type]) {
         pool[type] =
-          type === 'orb'
-            ? new T.Mesh(new T.IcosahedronGeometry(0.39), new T.MeshBasicMaterial({ color: 0xff2646 }))
+          type === 'orb' || type === 'split'
+            ? orb(type === 'split')
             : type === 'heal' || type === 'power'
               ? gift(type === 'power')
               : sentinel(type)
       }
       a = { model: pool[type].clone(), shade: shadow.clone(), type }
+      a.wingL = a.model.getObjectByName('flankL')
+      a.wingR = a.model.getObjectByName('flankR')
+      a.badge = a.model.getObjectByName('badge')
+      a.ward = a.model.getObjectByName('ward')
+      if (type === 'lance') {
+        a.lane = lane()
+        world.add(a.lane)
+      }
       live.set(e.id, a)
       world.add(a.model, a.shade)
     }
@@ -220,6 +329,35 @@ export async function scene(canvas, colors) {
     a.model.scale.setScalar(scale)
     a.shade.position.set(e.x, 0.026, e.z)
     a.shade.scale.setScalar(scale * 0.88)
+    const phase = still ? 0 : anim + (e.phase ?? e.id * 0.319)
+    if (a.wingL) {
+      const motion = still ? 0 : Math.sin(phase * (type === 'wing' ? 9.5 : 4.1))
+      const tilt = type === 'lance' && (e.wind || e.rush) ? 0.48 : 0
+      a.wingL.rotation.y = (type === 'wing' ? motion * 0.54 : motion * 0.23) + tilt
+      a.wingR.rotation.y = -a.wingL.rotation.y
+      a.wingL.rotation.z = motion * (type === 'weaver' ? 0.54 : 0.16)
+      a.wingR.rotation.z = -a.wingL.rotation.z
+    }
+    if (a.ward) {
+      a.ward.visible = !!e.ward
+      a.ward.rotation.z = phase * 0.79
+    }
+    if (a.badge) {
+      a.badge.rotation.z = type === 'heal' ? 0 : phase * (type === 'power' ? 2.7 : 4.3)
+      a.badge.rotation.y = type === 'power' ? 0.28 * Math.sin(phase * 2.7) : type === 'heal' ? 0 : phase * 5.1
+      a.badge.scale.setScalar(type === 'heal' ? 1 + Math.sin(phase * 3.2) * 0.085 : 1)
+    }
+    if (a.lane) {
+      a.lane.visible = !!e.wind
+      if (e.wind) {
+        const { dx, dz } = e.wind,
+          d = (LANCE.speed * LANCE.rush) / 2
+        a.model.rotation.y = a.lane.rotation.y = Math.atan2(dx, dz)
+        a.lane.position.set(e.x + dx * d, 0.092, e.z + dz * d)
+      } else if (e.rush) {
+        a.model.rotation.y = Math.atan2(e.rush.dx, e.rush.dz)
+      }
+    }
     a.used = true
   }
   renderer.autoClear = false
@@ -240,6 +378,17 @@ export async function scene(canvas, colors) {
     if (s.mark) {
       danger.position.set(s.mark.x, 0.06, s.mark.z)
       danger.material.opacity = still ? 0.8 : 0.56 + 0.25 * Math.sin(t * 18)
+    }
+    hazardHalo.visible = false
+    for (const dot of hazardDots) dot.visible = false
+    if (s.hazard) {
+      emberMat.opacity = still ? 0.49 : 0.42 + 0.09 * Math.sin(anim * 8)
+      s.hazard.marks.forEach((mark, i) => {
+        const markMesh = mark.inner ? hazardHalo : hazardDots[i]
+        markMesh.position.set(mark.x, 0.079, mark.z)
+        markMesh.scale.setScalar(mark.outer)
+        markMesh.visible = true
+      })
     }
     gate.rotation.z = anim * 0.25
     const sigil = s.nextShrine ?? activeShrine(s)
@@ -262,6 +411,7 @@ export async function scene(canvas, colors) {
     }
     drift.rotation.y = anim * 0.038
     drift.position.y = 0.56 * Math.sin(anim)
+    if (landmark) landmark.getObjectByName('beacons').position.y = 0.33 * Math.sin(anim * 1.61)
     moon.visible = effect
     if (effect) ray.material.color.set(0xd67aff)
     const face = (e) => Math.atan2(h.x - e.x, h.z - e.z)
@@ -272,13 +422,25 @@ export async function scene(canvas, colors) {
         e.type,
         ready ? e.size * 1.52 + Math.sin(anim * 3 + e.phase) * 0.15 : height(s, e),
         e.size,
-        face(e)
+        face(e),
+        anim,
+        still
       )
-    for (const e of s.gifts) actor(e, e.type, 1 + Math.sin(anim * 4) * 0.17, 1, face(e))
-    for (const e of s.orbs) actor(e, 'orb', 1.45, 0.95 + Math.sin(anim * 19) * 0.13)
+    for (const e of s.gifts)
+      actor(e, e.type, 1 + Math.sin(anim * (e.type === 'heal' ? 3.2 : 5)) * 0.17, 1, face(e), anim, still)
+    for (const e of s.orbs)
+      actor(
+        e,
+        e.split ? 'split' : 'orb',
+        1.45,
+        0.95 + Math.sin(anim * 19) * 0.13,
+        Math.atan2(e.vx, e.vz),
+        anim,
+        still
+      )
     for (const [id, a] of live)
       if (!a.used) {
-        world.remove(a.model, a.shade)
+        removeActor(a)
         live.delete(id)
       }
     for (const p of sparks)

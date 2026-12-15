@@ -321,6 +321,50 @@ try {
     await checkHud(arena, level)
     await arena.close()
   }
+  const campaign = await open('web', {
+    viewport: { width: 320, height: 320 },
+    seed: { ...fresh(), level: 160, stars: Array(160).fill(2), medals: [160], credits: 5200 },
+  })
+  await campaign.click('#menu')
+  await campaign.click(act('map'))
+  assert.equal(await campaign.locator('.levels button:enabled').count(), 16)
+  await campaign.selectOption('#chapterJump', '26')
+  assert.equal(await campaign.locator('#chapterJump option').count(), 27)
+  assert.equal(await campaign.locator('.chapterRange').textContent(), 'Арены 481–500')
+  assert.equal(await campaign.locator('.levels button:disabled').count(), 20)
+  assert.match(await campaign.textContent('#modal'), /Знаки солнца · 1 \/ 500/)
+  assert.equal(await campaign.evaluate(() => document.activeElement?.id), 'chapterJump')
+  await campaign.selectOption('#chapterJump', '10')
+  assert.equal(await campaign.locator('.chapterRange').textContent(), 'Арены 161–180')
+  assert.equal(await campaign.locator('.levels button:enabled').count(), 1)
+  await campaign.click(act('161'))
+  assert.equal(await campaign.textContent('#zone'), 'Соль и лазурь')
+  assert.equal(
+    await campaign.evaluate(() => JSON.parse(localStorage.getItem('sunrift_v1:browser:expedition')).level),
+    161
+  )
+  assert.equal(
+    await campaign.evaluate(() => JSON.parse(localStorage.getItem('sunrift_v1:browser')).level),
+    160
+  )
+  await campaign.reload()
+  await campaign.waitForSelector('#go:enabled')
+  assert.match(await campaign.textContent('#stage'), /Арена 161/)
+  await campaign.evaluate(() => document.fonts.ready)
+  const vista = campaign.locator('#scene')
+  const staticFrame = await vista.screenshot()
+  assert.ok(
+    staticFrame.equals(await vista.screenshot()),
+    'Expedition decorations move despite reduced motion'
+  )
+  await campaign.emulateMedia({ reducedMotion: 'no-preference' })
+  await campaign.waitForTimeout(180)
+  assert.ok(!staticFrame.equals(await vista.screenshot()), 'Expedition animation does not resume')
+  await campaign.emulateMedia({ reducedMotion: 'reduce' })
+  await campaign.tap('#go')
+  await checkHud(campaign, 161)
+  await campaign.close()
+  console.log('Expedition map, safe legacy import, 161 reload and reduced motion OK')
   console.log('Shrine hint and claim, mobile HUD and reduced motion OK')
   const late = await open('web', {
     viewport: { width: 390, height: 844 },
@@ -387,7 +431,7 @@ try {
       assert.match(await p.textContent('dialog p'), /^0 /)
       await p.evaluate(() => (window.earn = true))
       await click('ad')
-      await p.waitForFunction(() => window.account?.sunrift_v1?.credits === 40)
+      await p.waitForFunction(() => window.account?.sunrift_v1_x?.credits === 40)
       const calls = await p.evaluate(() => window.calls)
       assert.ok(calls.includes('ready'))
       assert.equal(calls.includes('payments'), mode === 'yandex')

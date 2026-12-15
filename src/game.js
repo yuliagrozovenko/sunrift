@@ -1,27 +1,20 @@
-import { LEVELS, random, clamp } from './campaign.js'
-export const chapters = [
-  'Врата рассвета',
-  'Город песков',
-  'Золотой каньон',
-  'Зеркала солнца',
-  'Площадь бурь',
-  'Гнездо скарабея',
-  'Каменный круг',
-  'Небесный мост',
-  'Обитель титанов',
-  'Око вечности',
-]
+import { LEGACY_LEVELS, random, clamp } from './campaign.js'
+import { expedition, formation, opponent } from './expedition.js'
 const tau = 2 * Math.PI
 export const WAVE_BREAK = 2
+export const LANCE = { warning: 0.88, rush: 0.42, speed: 15, reach: 1.24 }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 export function arena(level) {
-  const rank = (level - 1) / (LEVELS - 1),
-    rng = random(level + 390)
+  // Расширение маршрута не меняет ранг, противников и арены первых десяти глав.
+  const rank = (Math.min(level, LEGACY_LEVELS) - 1) / (LEGACY_LEVELS - 1),
+    rng = random(level + 390),
+    plan = level > LEGACY_LEVELS ? expedition(level - LEGACY_LEVELS - 1) : null
   const s = {
     level,
     rank,
     rng,
-    limit: 17 + (level % 4),
+    plan,
+    limit: plan?.radius ?? 17 + (level % 4),
     id: 0,
     hero: { x: 0, z: 10, yaw: 0, pitch: 0 },
     hp: 100,
@@ -29,10 +22,11 @@ export function arena(level) {
     elapsed: 0,
     cool: 0,
     wave: 0,
-    waves: 2 + Math.floor(rank * 2.9),
-    storm: level >= 9 && level % 3 === 0,
+    waves: plan?.waves ?? 2 + Math.floor(rank * 2.9),
+    storm: !plan && level >= 9 && level % 3 === 0,
+    hazard: null,
     mark: null,
-    stormAt: 4,
+    stormAt: plan ? 5.2 : 4,
     dash: 0,
     pulse: 0,
     flash: 0,
@@ -43,7 +37,9 @@ export function arena(level) {
     kills: 0,
     enemies: [],
     seals: 0,
-    sealGoal: 1 + Number(level > 36) + Number(level > 108),
+    sealGoal: plan
+      ? Math.min(plan.waves, 2 + Number(plan.chapter >= 8))
+      : 1 + Number(level > 36) + Number(level > 108),
     shrine: null,
     nextShrine: null,
     gifts: [],
@@ -53,14 +49,15 @@ export function arena(level) {
   spawn(s)
   return s
 }
-function shrineAt(level, wave) {
+function shrineAt(s, wave) {
   // The sanctuary has its own sequence, independent from the enemy generator.
+  const { level, plan } = s
   const orbit = random(2701 + level * 41 + wave)
-  const phi = level < 5 && wave === 1 ? 0.06 : (orbit() - 0.5) * Math.PI * 1.65
+  const phi = level < 5 && wave === 1 ? 0.06 : (orbit() - 0.5) * Math.PI * 1.65 + (plan?.shift ?? 0)
   const distance = 4 + orbit() * 6
   return {
     x: Math.sin(phi) * distance,
-    z: Math.cos(phi) * distance,
+    z: Math.cos(phi) * distance * (plan?.aspect ?? 1),
     charge: 0,
     boon: (level + wave) % 3,
     used: false,
@@ -68,8 +65,12 @@ function shrineAt(level, wave) {
 }
 function spawn(s) {
   s.wave++
-  s.shrine = s.nextShrine ?? shrineAt(s.level, s.wave)
+  s.shrine = s.nextShrine ?? shrineAt(s, s.wave)
   s.nextShrine = null
+  if (s.plan) {
+    spawnExpedition(s)
+    return
+  }
   const first = s.wave === 1
   const n = 4 + Math.floor(s.rank * 6) + s.wave + (s.level % 3 === 0 ? 1 : 0)
   const boss = s.level % 5 === 0 && s.wave === s.waves
@@ -122,14 +123,70 @@ function spawn(s) {
     s.enemies.push(e)
   }
 }
+function spawnExpedition(s) {
+  const { plan, wave, waves, hero } = s
+  const n =
+    5 +
+    wave +
+    Math.floor(plan.chapter / 5) +
+    Number(plan.leg >= 2) +
+    Number(plan.beat >= 2) +
+    Number(plan.chapter >= 13)
+  const boss = plan.finale && wave === waves
+  for (let i = 0; i < n; ++i) {
+    // В финале к титану присоединяется главный противник главы.
+    const type = boss && i === 0 ? 'titan' : opponent(plan, wave, boss ? i - 1 : i)
+    const { x, z } = formation(plan, wave, i, n, s.rng())
+    const hp =
+      type === 'titan'
+        ? 29 + Math.floor(plan.chapter * 1.35) + Number(plan.beat === 3) * 3
+        : type === 'ward' || type === 'lance'
+          ? 4 + Number(plan.chapter >= 12)
+          : type === 'wing'
+            ? 1
+            : type === 'guard'
+              ? 3 + Number(plan.chapter >= 12)
+              : 4 + Number(plan.chapter >= 12)
+    const e = {
+      id: s.id++,
+      x,
+      z,
+      hp,
+      max: hp,
+      size: { titan: 2.15, ward: 1.17, weaver: 1.04, lance: 0.9, wing: 0.7, seer: 1.06 }[type] ?? 0.93,
+      type,
+      stun: 0,
+      phase: s.rng() * tau,
+      ward:
+        type === 'ward' || (type === 'titan' && plan.lead === 'ward') ? 2 + Number(plan.chapter >= 11) : 0,
+      speed:
+        ({ titan: 1.78, ward: 1.72, lance: 2.92, wing: 3.65, weaver: 1.95 }[type] ?? 2.19) *
+        (1 + plan.chapter * 0.019 + s.rng() * 0.16),
+      cool: 1.9 + s.rng() * 1.15,
+    }
+    // Не создаём врагов или титана вплотную к герою, занявшему место за время паузы.
+    if (dist(e, hero) < 6.7) {
+      const phi = Math.atan2(hero.x - e.x, hero.z - e.z)
+      const far = s.limit - 1
+      e.x = -Math.sin(phi) * far
+      e.z = -Math.cos(phi) * far * plan.aspect
+      if (dist(e, hero) < 6.7) {
+        e.x *= -1
+        e.z *= -1
+      }
+    }
+    boundary(s, e)
+    s.enemies.push(e)
+  }
+}
 export function height(s, e) {
   return (
-    (e.type === 'wing' ? 1.96 : e.type === 'seer' ? 1.75 : e.size * 1.52) +
+    (e.type === 'wing' ? 1.96 : e.type === 'seer' || e.type === 'weaver' ? 1.75 : e.size * 1.52) +
     Math.sin(s.elapsed * 3.7 + e.phase) * 0.13
   )
 }
 function boundary(s, p) {
-  const d = Math.hypot(p.x, p.z)
+  const d = Math.hypot(p.x, p.z / (s.plan?.aspect ?? 1))
   if (d > s.limit) {
     p.x *= s.limit / d
     p.z *= s.limit / d
@@ -142,7 +199,16 @@ function damage(s, n, emit) {
   s.hp = Math.max(0, s.hp - n)
   emit('hurt')
 }
-function strike(s, e, amount, emit) {
+function strike(s, e, amount, emit, disrupt = false) {
+  if (e.ward) {
+    e.ward = disrupt ? 0 : e.ward - 1
+    emit('ward', e)
+    if (!disrupt) return
+  }
+  if (disrupt && (e.wind || e.rush)) {
+    e.wind = e.rush = null
+    e.cool = 2.1
+  }
   e.hp -= amount
   e.stun = 0.12
   if (e.hp > 0) return
@@ -173,6 +239,69 @@ export function target(s, assist = false) {
 // В перерыве до следующей волны прежнюю печать уже нельзя взять.
 export function activeShrine(s) {
   return !s.result && s.enemies.length && !s.shrine.used ? s.shrine : null
+}
+function lancer(s, e, d, dx, dz, dt, emit) {
+  if (e.wind) {
+    if (s.elapsed >= e.wind.until) {
+      e.rush = { ...e.wind, end: s.elapsed + LANCE.rush, hit: false }
+      e.wind = null
+    }
+    return true
+  }
+  if (e.rush) {
+    const r = e.rush
+    const travel = LANCE.speed * Math.min(dt, Math.max(0, r.end + dt - s.elapsed))
+    e.x += r.dx * travel
+    e.z += r.dz * travel
+    boundary(s, e)
+    if (!r.hit && dist(e, s.hero) < LANCE.reach) {
+      damage(s, 15, emit)
+      r.hit = true
+    }
+    if (s.elapsed >= r.end) {
+      e.rush = null
+      e.cool = 2.65
+    }
+    return true
+  }
+  if (e.cool <= 0 && !e.stun && d < 7.25) {
+    e.wind = { dx, dz, until: s.elapsed + LANCE.warning }
+    emit('warn', e)
+    return true
+  }
+  return false
+}
+function weather(s, emit) {
+  if (s.plan?.hazard && s.elapsed >= s.stormAt && s.enemies.length) {
+    const kind = s.plan.hazard
+    const h = s.hero
+    const radius = 3.15 + Number(s.plan.chapter >= 12) * 0.25
+    const offset = (s.wave + s.plan.leg) * 2.39
+    const marks =
+      kind === 'halo'
+        ? [{ x: h.x * 0.44, z: h.z * 0.44, inner: 5.95, outer: 8.5 }]
+        : [-1, 0, 1]
+            .filter((i) => s.plan.chapter >= 8 || i >= 0)
+            .map((i) => ({
+              x: h.x + i * Math.cos(offset) * 4.65,
+              z: h.z + i * Math.sin(offset) * 4.65,
+              inner: 0,
+              outer: radius,
+            }))
+    s.hazard = { kind, marks, until: s.elapsed + 2.25 }
+    s.stormAt = s.elapsed + Math.max(5.5, 7.7 - s.plan.chapter * 0.11)
+    emit('hazard', s.hazard)
+  }
+  if (s.hazard && s.elapsed >= s.hazard.until) {
+    if (
+      s.hazard.marks.some((m) => {
+        const gap = dist(m, s.hero)
+        return gap >= m.inner && gap < m.outer
+      })
+    )
+      damage(s, 15 + Math.floor(s.plan.chapter / 9), emit)
+    s.hazard = null
+  }
 }
 export function step(s, input, dt, emit = () => {}) {
   if (s.result) return
@@ -216,7 +345,7 @@ export function step(s, input, dt, emit = () => {}) {
         e.x += ((e.x - h.x) * 5) / d
         e.z += ((e.z - h.z) * 5) / d
         boundary(s, e)
-        strike(s, e, 4, emit)
+        strike(s, e, 4, emit, true)
       }
     }
   }
@@ -239,9 +368,10 @@ export function step(s, input, dt, emit = () => {}) {
     const d = dist(e, h) || 0.001
     const dx = (h.x - e.x) / d,
       dz = (h.z - e.z) / d
-    const caster = e.type === 'seer' || e.type === 'titan'
+    if (e.type === 'lance' && lancer(s, e, d, dx, dz, dt, emit)) continue
+    const caster = e.type === 'seer' || e.type === 'titan' || e.type === 'weaver'
     const reach = 2.15 * e.size + 0.49
-    const desired = e.type === 'seer' ? 7 : reach
+    const desired = e.type === 'seer' ? 7 : e.type === 'weaver' ? 8.8 : reach
     const speed = e.speed * dt * (e.stun ? 0.18 : 1)
     const wobble = Math.sin(s.elapsed * 2.3 + e.phase) * (e.type === 'wing' ? 0.78 : 0.27)
     const approach = clamp(d - desired, -1, 1)
@@ -267,23 +397,26 @@ export function step(s, input, dt, emit = () => {}) {
       e.z = h.z - dz * reach * 0.87
       boundary(s, e)
     }
-    if (d < reach + 0.42 && e.cool <= 0) {
+    if (e.type !== 'lance' && d < reach + 0.42 && e.cool <= 0) {
       damage(s, e.type === 'titan' ? 23 : 11, emit)
       e.cool = 1.08
     } else if (caster && e.cool <= 0) {
       const anger = e.type === 'titan' && e.hp * 2 <= e.max
-      for (const angle of anger ? [-0.32, 0, 0.32] : [0]) {
+      const split = e.type === 'weaver'
+      for (const angle of anger ? [-0.32, 0, 0.32] : split ? [-0.18, 0.18] : [0]) {
         const cos = Math.cos(angle),
-          sin = Math.sin(angle)
+          sin = Math.sin(angle),
+          speed = split ? 6.6 : 7.5
         s.orbs.push({
           x: e.x,
           z: e.z,
-          vx: (dx * cos - dz * sin) * 7.5,
-          vz: (dz * cos + dx * sin) * 7.5,
+          vx: (dx * cos - dz * sin) * speed,
+          vz: (dz * cos + dx * sin) * speed,
           id: s.id++,
+          ...(split ? { split: true } : {}),
         })
       }
-      e.cool = anger ? 0.95 : e.type === 'titan' ? 1.25 : 2.65
+      e.cool = anger ? 0.95 : e.type === 'titan' ? 1.25 : split ? 2.85 : 2.65
       emit('orb', e)
     }
   }
@@ -296,6 +429,7 @@ export function step(s, input, dt, emit = () => {}) {
     if (dist(s.mark, h) < 3.35) damage(s, 15, emit)
     s.mark = null
   }
+  if (s.plan) weather(s, emit)
   s.orbs = s.orbs.filter((b) => {
     b.x += b.vx * dt
     b.z += b.vz * dt
@@ -303,7 +437,7 @@ export function step(s, input, dt, emit = () => {}) {
       damage(s, 13, emit)
       return false
     }
-    return Math.hypot(b.x, b.z) < s.limit + 1
+    return Math.hypot(b.x, b.z / (s.plan?.aspect ?? 1)) < s.limit + 1
   })
   s.gifts = s.gifts.filter((g) => {
     if (dist(h, g) > 2.1) return true
@@ -313,22 +447,32 @@ export function step(s, input, dt, emit = () => {}) {
     return false
   })
   if (!s.hp) {
+    s.hazard = null
     s.result = { stars: 0, text: `Волна ${s.wave} из ${s.waves} · Побеждено ${s.kills}` }
     return
   }
   if (!s.enemies.length) {
     s.orbs = []
     s.mark = null
+    s.hazard = null
     if (s.wave === s.waves) {
       const time = Math.ceil(s.elapsed)
+      const target = s.plan
+        ? Math.ceil(
+            (s.waves - 1) * WAVE_BREAK +
+              (s.plan.finale ? 6.5 : 2.5) +
+              s.kills * (s.plan.chapter < 11 ? 0.65 : 0.59) +
+              s.waves * 1.1
+          )
+        : s.kills * 2.6 + 10
       s.result = {
-        stars: 1 + Number(s.hp >= 65) + Number(time <= s.kills * 2.6 + 10),
-        text: `${time} с · Побеждено ${s.kills} · Здоровье ${s.hp}`,
+        stars: 1 + Number(s.hp >= 65) + Number(time <= target),
+        text: `${time} с${s.plan ? ' / ' + target + ' с на звезду' : ''} · Побеждено ${s.kills} · Здоровье ${s.hp}`,
       }
     } else if (!s.wait) {
       s.wait = WAVE_BREAK
       // Прогноз существует только в перерыве, заряд начнётся с новой волной.
-      s.nextShrine = shrineAt(s.level, s.wave + 1)
+      s.nextShrine = shrineAt(s, s.wave + 1)
       emit('next')
     } else if ((s.wait -= dt) <= 0) {
       s.wait = 0

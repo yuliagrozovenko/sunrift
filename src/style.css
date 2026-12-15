@@ -208,6 +208,23 @@ h1 span {
 #boon.preview::before {
   border: 2px dashed #64efff;
 }
+#chapterJump {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  color: var(--ink);
+  color-scheme: dark;
+  background: #482428;
+  border: 1px solid #bc804d;
+  border-radius: 6px;
+  padding: 5px 6px;
+  font:
+    800 13px/1.1 Body,
+    sans-serif;
+}
+.chapterRange {
+  color: #ffdd90;
+}
 #life,
 #pulse,
 #power {

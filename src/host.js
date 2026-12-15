@@ -61,7 +61,7 @@ export async function host(p, bridge, params, readSave) {
         .then(() => bridge.supportsAsync('VKWebAppShowOrderBox'))
         .catch(() => false),
       1500
-    ))
+    )) === true
   const api = (method, data) => request(method, data, token)
   const data = readSave(session.profile)
   if (session.profile && !data) throw Error('Unrecognized save')

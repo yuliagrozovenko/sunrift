@@ -51,8 +51,14 @@ export function sentinel(type) {
   const m = shape(),
     wing = type === 'wing',
     seer = type === 'seer',
-    boss = type === 'titan'
-  const shell = wing ? 0x89ed49 : seer ? 0xb178ff : boss ? 0x283952 : 0xe75638
+    boss = type === 'titan',
+    ward = type === 'ward',
+    lance = type === 'lance',
+    weaver = type === 'weaver'
+  const shell =
+    { wing: 0x89ed49, seer: 0xb178ff, titan: 0x283952, ward: 0x20898e, lance: 0xd95332, weaver: 0x9256c7 }[
+      type
+    ] ?? 0xe75638
   m.round(black, 0, 0, 0, 0.98, 0.89, 0.87)
   m.round(shell, 0, 0.09, -0.09, 1, 0.91, 0.85)
   m.tube(gold, 0, -0.52, 0, 0.94, 0.66, 0.23, 10)
@@ -69,21 +75,55 @@ export function sentinel(type) {
     m.box(shell, 0.42 * dir, 0.66, 0.87, 0.94, 0.19, 0.23, 0.31 * dir)
     m.tube(gold, 1.04 * dir, 0.42, 0, 0.08, 0.28, 0.8, 6, -dir * 0.86)
     m.tube(shine, 1.36 * dir, 0.83, 0, 0, 0.147, 0.48, 6, -dir * 0.32)
-    if (wing) {
-      m.gem(blue, 1.45 * dir, 0.19, -0.46, 1.48, 0.46, 0.24, 0.43 * dir)
-      m.gem(0x3fdbde, 1.6 * dir, -0.22, -0.46, 0.94, 0.31, 0.16, -0.16 * dir)
-    } else {
+    if (!wing) {
       m.box(shell, dir * 1.03, -0.39, 0.14, 0.49, 0.59, 0.56, -dir * 0.32)
       m.tube(gold, dir * 1.1, -0.56, 0.14, 0.4, 0.34, 0.2, 6)
     }
     if (seer) m.gem(0x7526fa, dir * 0.68, -0.72, -0.31, 0.45, 0.98, 0.36, 0.19 * dir)
+    if (ward) {
+      m.box(black, dir * 1.01, 0.12, 0.44, 0.45, 1.05, 0.45, -dir * 0.22)
+      m.box(0x72d9bd, dir * 1.04, 0.15, 0.7, 0.23, 0.79, 0.13, -dir * 0.22)
+    }
+    if (lance) m.gem(black, dir * 0.8, -0.14, 0.64, 0.18, 0.46, 0.88, 0, -0.18)
+    if (weaver) m.ring(shine, dir * 0.66, -0.67, 0.18, 0.42, 0.042, dir * 0.2, 0.48)
   }
   if (boss) {
     m.tube(gold, 0, 0.81, 0, 0.93, 0.8, 0.29, 10)
     for (let i = -2; i <= 2; i++)
       m.gem(i === 0 ? 0xff3571 : shine, i * 0.38, 1.09, 0.19, 0.229, i === 0 ? 0.81 : 0.55, 0.2, -i * 0.17)
   }
-  return m.finish()
+  const body = m.finish()
+  if (ward || boss) {
+    const sigil = shape()
+    sigil.ring(0x69f9e1, 0, 0.08, 0.98, 1.04, 0.04)
+    for (let i = 0; i < 6; ++i) {
+      const a = (i * tau) / 6
+      sigil.gem(0xd0ffff, Math.cos(a) * 1.04, 0.08 + Math.sin(a) * 1.04, 0.98, 0.19, 0.085, 0.082, a)
+    }
+    const shield = sigil.finish()
+    shield.name = 'ward'
+    shield.visible = false
+    body.add(shield)
+  }
+  if (wing || lance || weaver)
+    for (const dir of [-1, 1]) {
+      const blades = shape()
+      if (wing) {
+        blades.gem(blue, 0.53 * dir, 0.1, 0, 1.48, 0.46, 0.24, 0.43 * dir)
+        blades.gem(0x3fdbde, 0.69 * dir, -0.31, 0, 0.94, 0.31, 0.16, -0.16 * dir)
+      } else if (lance) {
+        blades.gem(0xffb330, 0, -0.14, 0.23, 0.17, 0.3, 0.9, 0, -0.14)
+        blades.gem(0xffecc0, 0, 0, 0.45, 0.062, 0.13, 0.53, 0, -0.1)
+      } else {
+        blades.gem(0xead6ff, dir * 0.31, 0, 0, 0.31, 0.66, 0.23, -dir * 0.26)
+        blades.gem(0xfa5ecb, dir * 0.33, 0.43, 0.04, 0.19, 0.22, 0.16)
+      }
+      const blade = blades.finish()
+      blade.name = dir < 0 ? 'flankL' : 'flankR'
+      blade.position.set(dir * (wing ? 0.91 : lance ? 0.85 : 0.84), wing ? 0.09 : -0.54, wing ? -0.46 : 0.31)
+      body.add(blade)
+    }
+  return body
 }
 function flagstone() {
   const canvas = document.createElement('canvas')
@@ -119,6 +159,7 @@ export function temple() {
     new T.MeshStandardMaterial({ map: flagstone(), roughness: 1 })
   )
   ground.rotation.x = -pi / 2
+  ground.name = 'stoneFloor'
   group.add(ground)
   const rim = shape(),
     rng = random(63)
@@ -256,7 +297,128 @@ export function gift(power) {
   const m = shape()
   m.round(power ? 0x58219d : 0x13855c, 0, 0, 0, 0.52, 0.52, 0.52)
   m.ring(gold, 0, 0, 0.24, 0.507, 0.064)
-  if (power) m.gem(0xffcc11, 0, 0, 0.5, 0.21, 0.38, 0.16, -0.36)
-  else for (const i of [0, 1]) m.box(0xffffff, 0, 0, 0.47, i ? 0.16 : 0.58, i ? 0.58 : 0.16, 0.1)
-  return m.finish()
+  const sigil = shape()
+  if (power) {
+    sigil.gem(0xffcc11, 0, 0, 0.53, 0.24, 0.38, 0.16, -0.36)
+    sigil.gem(0xfde5ff, 0, 0.12, 0.66, 0.088, 0.17, 0.045, -0.36)
+  } else {
+    for (const i of [0, 1]) sigil.box(0xffffff, 0, 0, 0.47, i ? 0.16 : 0.58, i ? 0.58 : 0.16, 0.1)
+    sigil.ring(0x8bffbd, 0, 0, 0.36, 0.595, 0.035)
+  }
+  const base = m.finish()
+  const badge = sigil.finish()
+  badge.name = 'badge'
+  base.add(badge)
+  return base
+}
+
+export const vistas = {
+  salt: {
+    floor: 0xc2eced,
+    sky: 0xadf1ff,
+    fog: 0xa2e2e8,
+    light: 0xbdeeff,
+    trim: 0x73ecf5,
+    metal: 0x286980,
+    silhouette: 'obelisk',
+  },
+  forge: {
+    floor: 0xeabc9b,
+    sky: 0xf6c48c,
+    fog: 0xf0af92,
+    light: 0xffd18a,
+    trim: 0xff8a55,
+    metal: 0x704054,
+    silhouette: 'crown',
+  },
+  violet: {
+    floor: 0xdfb2d8,
+    sky: 0xe3bbff,
+    fog: 0xcaa7f1,
+    light: 0xf6bcff,
+    trim: 0xcc9eff,
+    metal: 0x5f4b8c,
+    silhouette: 'lens',
+  },
+  grove: {
+    floor: 0xd9e6aa,
+    sky: 0xc4e4ae,
+    fog: 0xd1e8a9,
+    light: 0xffedb5,
+    trim: 0xceef78,
+    metal: 0x38694a,
+    silhouette: 'leaves',
+  },
+  eclipse: {
+    floor: 0xb8b9db,
+    sky: 0xb5b0d7,
+    fog: 0xb0a5d7,
+    light: 0xddc0ff,
+    trim: 0xff9fda,
+    metal: 0x4f426f,
+    silhouette: 'orbital',
+  },
+}
+
+// Дальний декор вынесен за игровую границу и не маскирует проходы.
+export function vista(theme) {
+  const { trim, metal, silhouette } = vistas[theme]
+  const wall = shape(),
+    jewel = shape(),
+    shapeName = {
+      obelisk: [1.32, 3.9],
+      crown: [2.4, 2.45],
+      lens: [2.08, 2.91],
+      leaves: [2.28, 3.4],
+      orbital: [2.6, 3.75],
+    }[silhouette]
+  for (let i = 0; i < 8; ++i) {
+    const a = (i * tau) / 8,
+      x = Math.sin(a) * 22.05,
+      z = Math.cos(a) * 22.05,
+      [wide, high] = shapeName
+    wall.tube(metal, x, 0.43, z, 1.28, 1.6, 0.86, 6, 0, 0, a)
+    wall.tube(trim, x, 0.83, z, 1.28, 1.38, 0.28, 6, 0, 0, a)
+    if (silhouette === 'crown' || silhouette === 'leaves') {
+      for (const dir of [-1, 1]) {
+        wall.gem(
+          metal,
+          x + Math.cos(a) * dir * 0.85,
+          1.89,
+          z - Math.sin(a) * dir * 0.85,
+          wide * 0.55,
+          high * 0.58,
+          0.55,
+          dir * 0.68,
+          0,
+          a
+        )
+        jewel.gem(
+          trim,
+          x + Math.cos(a) * dir * 1.16,
+          2.76,
+          z - Math.sin(a) * dir * 1.16,
+          0.18,
+          0.51,
+          0.15,
+          dir * 0.5,
+          0,
+          a
+        )
+      }
+    } else if (silhouette === 'lens' || silhouette === 'orbital') {
+      wall.ring(metal, x, high, z, wide * 0.62, 0.22, 0, 0, a)
+      jewel.ring(trim, x, high, z, wide * 0.51, 0.063, 0, 0, a)
+      wall.tube(metal, x, high * 0.44, z, 0.42, 0.72, high * 0.67, 6, 0, 0, a)
+    } else {
+      wall.tube(metal, x, 2.08, z, 0.56, 0.81, 2.58, 6, 0, 0, a)
+      wall.gem(trim, x, 2.6, z, 0.47, 1.58, 0.51, 0, 0, a)
+    }
+    jewel.gem(trim, x, high + 0.14, z, 0.31, 0.76, 0.31, 0, 0, a)
+  }
+  const group = new T.Group()
+  const beacons = jewel.finish()
+  beacons.name = 'beacons'
+  group.add(wall.finish(), beacons)
+  return group
 }
