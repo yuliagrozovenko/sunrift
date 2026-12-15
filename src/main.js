@@ -2,6 +2,7 @@ import './style.css'
 import { $, session, label } from './session.js'
 import { chapters, chapter, clamp } from './campaign.js'
 import { activeShrine, arena, step } from './game.js'
+import { kitStatus, ROUTE } from './sortie.js'
 import { scene } from './scene.js'
 import { BOONS, fieldGuide } from './field-guide.js'
 import { soundScene } from './sound.js'
@@ -50,21 +51,33 @@ let state,
   waveBegan = 0,
   noteEnd = 0
 const keys = new Set()
-function load(level) {
-  state = arena(level)
+function load(level, kit = null) {
+  state = arena(level, kit)
   ready = true
   bank = noteEnd = waveBegan = 0
+  display('')
+}
+function suspend() {
+  // Удерживаем и состояние генератора внутри arena(), и неполный такт симуляции.
+  const paused = [state, ready, bank, noteEnd, waveBegan]
+  const note = $('note').textContent
+  return () => {
+    ;[state, ready, bank, noteEnd, waveBegan] = paused
+    display(note)
+  }
+}
+function display(note) {
   renderer.reset(state)
-  $('zone').textContent = chapters[chapter(level)].name + (state.storm ? ' · Буря' : '')
+  $('zone').textContent = chapters[chapter(state.level)].name + (state.storm ? ' · Буря' : '')
   $('controls').textContent = touch
     ? 'Джойстик слева · Обзор пальцем · Автоатака'
     : 'WASD — движение  ·  Мышь — обзор и атака  ·  Q — импульс'
-  $('hud').hidden = true
-  $('splash').hidden = false
+  $('hud').hidden = ready
+  $('splash').hidden = !ready
   $('go').disabled = false
-  $('note').textContent = ''
+  $('note').textContent = note
   update()
-  renderer.draw(state, app.skin, 0, true, app.effect)
+  renderer.draw(state, app.skin, state.elapsed, ready, app.effect)
 }
 function lock() {
   if (!touch && canvas.requestPointerLock && !document.pointerLockElement) {
@@ -83,7 +96,15 @@ function start() {
   app.cue('start')
 }
 function focus(on) {
-  if (on) return
+  if (on) {
+    // Закрытие диалога восстанавливает фокус на кнопке «Пауза»; пробел нужен для боя.
+    if (
+      document.activeElement === $('menu') ||
+      (state.relics && document.activeElement instanceof HTMLButtonElement)
+    )
+      document.activeElement.blur()
+    return
+  }
   keys.clear()
   drag = move = null
   fire = pulse = dash = false
@@ -179,6 +200,15 @@ $('pulse').onclick = () => (pulse = true)
 function emit(kind, e) {
   renderer.emit(state, kind, e)
   if (kind === 'wave') waveBegan = state.elapsed
+  if (kind === 'chain' || kind === 'block') {
+    app.cue(kind === 'block' ? 'ward' : 'power')
+    // Не затираем подсказку бури, даже если сработал набор.
+    if (!state.mark) {
+      $('note').textContent = kind === 'block' ? 'Удар отражён' : 'Цепь · ' + (e.side.length + 1)
+      noteEnd = state.elapsed + 0.8
+    }
+    return
+  }
   app.cue(kind === 'seal' ? 'seal' + state.shrine.boon : kind)
   const text = {
     seal: ['Печать · Лечение', 'Печать · Импульс готов', 'Печать · Усиление'][state.shrine.boon],
@@ -289,10 +319,15 @@ function update() {
   }
   label('dash', s.dash ? 'Рывок · ' + Math.ceil(s.dash) + ' с' : touch ? 'Рывок' : 'Shift · Рывок')
   $('dash').classList.toggle('charging', !!s.dash)
-  label(
-    'stage',
-    'Арена ' + String(s.level).padStart(2, '0') + ' · ◆ ' + Math.min(s.seals, s.sealGoal) + '/' + s.sealGoal
-  )
+  if (s.relics) {
+    label('zone', kitStatus(s.relics) + (s.storm ? ' · Буря' : ''))
+    label('stage', 'Вылазка ' + (ROUTE.indexOf(s.level) + 1) + '/' + ROUTE.length + ' · №' + s.level)
+  } else {
+    label(
+      'stage',
+      'Арена ' + String(s.level).padStart(2, '0') + ' · ◆ ' + Math.min(s.seals, s.sealGoal) + '/' + s.sealGoal
+    )
+  }
   label('wave', 'Волна ' + s.wave + ' / ' + s.waves)
   label('left', 'Врагов ' + s.enemies.length)
   label('hp', s.hp)
@@ -355,5 +390,12 @@ function frame(now) {
   }
   requestAnimationFrame(frame)
 }
-app.attach({ load, focus, brief: () => fieldGuide(state) })
+app.attach({
+  load,
+  focus,
+  suspend,
+  start,
+  stageStats: () => ({ hp: state.hp, seconds: Math.ceil(state.elapsed), tally: state.relics.tally }),
+  brief: () => fieldGuide(state),
+})
 requestAnimationFrame(frame)

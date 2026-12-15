@@ -1,6 +1,7 @@
 import { boutique } from './boutique.js'
 import { connect, storage } from './platform.js'
 import { contract, win, LEVELS, chapters, chapter } from './campaign.js'
+import { KITS, ROUTE, kitChoices } from './sortie.js'
 import { guideContent } from './field-guide.js'
 import { createAudio } from './sound.js'
 export const $ = (id) => document.getElementById(id)
@@ -19,6 +20,7 @@ export async function session(options) {
   let store,
     sdk,
     game,
+    sortie = null,
     finished = false,
     pending = false,
     started = false,
@@ -90,7 +92,7 @@ export async function session(options) {
     audio.reset(api.data.level)
     if (!restore) api.data.run = null
     sync()
-    game.load(api.data.level, restore ? api.data.run : null)
+    game.load(api.data.level)
     if (!restore) api.save(true)
     sync()
   }
@@ -133,6 +135,7 @@ export async function session(options) {
   function finish(stars, summary, achieved = false) {
     if (finished) return
     finished = true
+    if (sortie) return finishSortie(!!stars)
     const s = api.data
     s.run = null
     const base = stars ? win(s, stars) : 0
@@ -165,6 +168,129 @@ export async function session(options) {
           button('shop', options.shop),
         actions
       )
+    }
+    result()
+  }
+  function focusAction(action) {
+    modal.querySelector('[data-act="' + action + '"]')?.focus({ preventScroll: true })
+  }
+  function chooseKit() {
+    function back() {
+      menu()
+      focusAction('sortie')
+    }
+    function begin(kit) {
+      // У каждой сессии своя партия. Не кладём маршрут в state.run, даже временно:
+      // сохранение звука или отложенная синхронизация не должны отправить его в профиль.
+      sortie = { kit, stages: [], restore: game.suspend(), wasStarted: started }
+      launchStage()
+    }
+    show(
+      'Короткая вылазка',
+      kitChoices(button) + button('back', 'Назад'),
+      { aegis: () => begin('aegis'), spark: () => begin('spark'), back },
+      back
+    )
+    focusAction('aegis')
+  }
+  function launchStage() {
+    const level = ROUTE[sortie.stages.length]
+    finished = false
+    started = false
+    audio.reset(level)
+    game.load(level, sortie.kit)
+    modal.close()
+    game.start()
+  }
+  function leaveSortie() {
+    const { restore, wasStarted } = sortie
+    sortie = null
+    finished = false
+    started = wasStarted
+    audio.reset(api.data.level)
+    restore()
+    if (started) {
+      menu()
+      focusAction('play')
+    } else {
+      resume()
+      $('go').focus({ preventScroll: true })
+    }
+  }
+  function confirmLeave(back) {
+    show(
+      'Завершить вылазку?',
+      '<p>Маршрут начнётся заново. Кампания останется на том же месте.</p>' +
+        button('back', 'Остаться', 'primary') +
+        button('leave', 'К кампании'),
+      { back, leave: leaveSortie },
+      back
+    )
+    focusAction('back')
+  }
+  function pauseSortie() {
+    const kit = KITS[sortie.kit]
+    show(
+      'Вылазка · ' + (sortie.stages.length + 1) + '/' + ROUTE.length,
+      button('play', 'Продолжить', 'primary') +
+        `<p><b>${kit.name}</b> · ${kit.tip}</p>` +
+        button('guide', 'Журнал арены') +
+        button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
+        button('mix', 'Музыка и эффекты') +
+        button('leave', 'К кампании'),
+      {
+        play: resume,
+        guide: guideFromMenu,
+        sound: () => {
+          mute()
+          pauseSortie()
+          focusAction('sound')
+        },
+        mix: () => soundSettings(),
+        leave: () => confirmLeave(pauseSortie),
+      },
+      resume
+    )
+    focusAction('play')
+  }
+  function finishSortie(cleared) {
+    const kit = KITS[sortie.kit]
+    sortie.stages.push(game.stageStats())
+    const stages = sortie.stages
+    const next = cleared && stages.length < ROUTE.length
+    const sum = (key) => stages.reduce((total, stage) => total + stage[key], 0)
+    const title = !cleared ? 'Вылазка прервана' : next ? 'Арена пройдена' : 'Вылазка пройдена'
+    const passed = cleared ? stages.length : stages.length - 1
+    const rows = stages
+      .map(
+        ({ hp, seconds }, i) =>
+          `<p><b>Арена ${ROUTE[i]}</b> · ${seconds} с · ${hp ? 'Здоровье ' + hp : 'Поражение'}</p>`
+      )
+      .join('')
+    const summary = `<p class="trail">${kit.name} · Пройдено ${passed}/${ROUTE.length}</p>
+      <div class="stage-list">${rows}</div>
+      <p>Всего: ${sum('seconds')} с · ${kit.tally}: ${sum('tally')}</p>`
+    const retry = () => {
+      sortie.stages = []
+      launchStage()
+    }
+    const result = () => {
+      const leave = () => (next ? confirmLeave(result) : leaveSortie())
+      show(
+        title,
+        summary +
+          (next
+            ? button(
+                'nextStage',
+                'Дальше · Арена ' + ROUTE[stages.length] + (stages.length === 1 ? ' · Буря' : ' · Титан'),
+                'primary'
+              )
+            : button('retry', 'С начала · ' + kit.name, 'primary')) +
+          button('leave', 'К кампании'),
+        { leave, ...(next ? { nextStage: launchStage } : { retry }) },
+        leave
+      )
+      focusAction(next ? 'nextStage' : 'retry')
     }
     result()
   }
@@ -348,6 +474,7 @@ export async function session(options) {
   }
   function menu(message = '') {
     if (!game || finished || pending) return
+    if (sortie) return pauseSortie()
     const who = sdk.service
       ? sdk.service + ' · ' + (sdk.authorized ? sdk.name || 'Вход выполнен' : 'Гость')
       : 'Прогресс на этом устройстве'
@@ -361,6 +488,7 @@ export async function session(options) {
       options.title,
       button('play', started ? 'Продолжить' : 'К игре', 'primary') +
         button('guide', 'Журнал арены') +
+        button('sortie', 'Короткая вылазка', 'sortie-link') +
         button('map', options.map) +
         button('restart', 'Начать заново') +
         button('shop', options.shop) +
@@ -371,6 +499,7 @@ export async function session(options) {
       {
         play: resume,
         guide: guideFromMenu,
+        sortie: chooseKit,
         map: () => stages(),
         restart: () => load(),
         shop: () => shop(),
@@ -438,7 +567,11 @@ export async function session(options) {
   addEventListener('keydown', (e) => {
     audioUnlock(e)
     if (modal.open || !game || e.repeat || holds.size) return
-    if (e.key === 'Escape' || e.code === 'KeyP') menu()
+    if (e.key === 'Escape' || e.code === 'KeyP') {
+      // Иначе этот же Escape отменит только что открытый диалог в Chromium.
+      e.preventDefault()
+      menu()
+    }
     if (e.code === 'KeyM') mute()
     if (e.code === 'KeyJ') {
       e.preventDefault()

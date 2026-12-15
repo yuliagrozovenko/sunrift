@@ -195,6 +195,7 @@ export async function scene(canvas, colors) {
   let index = 0,
     rayTime = -10,
     shock = -10
+  const forks = []
   world.add(ray, blast)
   function resize() {
     const w = Math.max(1, canvas.clientWidth),
@@ -213,6 +214,7 @@ export async function scene(canvas, colors) {
   function reset(s) {
     for (const p of sparks) p.visible = false
     shock = rayTime = -10
+    for (const fork of forks) fork.visible = false
     border.scale.set(s.limit, s.limit * (s.plan?.aspect ?? 1), 1)
     gate.rotation.z = 0
     const c = chapter(s.level)
@@ -259,6 +261,25 @@ export async function scene(canvas, colors) {
       ray.quaternion.setFromUnitVectors(axis, b.sub(a).normalize())
       ray.material.color.copy(current.getObjectByName('core').material.color)
       rayTime = s.elapsed
+    }
+    if (kind === 'chain' && !reduced.matches) {
+      // Не более двух ответвлений; не создаём их в обычной кампании.
+      for (const [i, other] of e.side.entries()) {
+        if (!forks[i]) {
+          const fork = ray.clone()
+          fork.material = new T.MeshBasicMaterial({ color: 0xffd74a })
+          forks.push(fork)
+          world.add(fork)
+        }
+        const fork = forks[i]
+        const a = new T.Vector3(e.from.x, height(s, e.from), e.from.z)
+        const b = new T.Vector3(other.x, height(s, other), other.z)
+        fork.position.lerpVectors(a, b, 0.5)
+        fork.scale.y = a.distanceTo(b)
+        fork.quaternion.setFromUnitVectors(axis, b.sub(a).normalize())
+        fork.visible = true
+        fork.userData.until = s.elapsed + 0.14
+      }
     }
     if (kind === 'pulse') {
       shock = s.elapsed
@@ -451,6 +472,7 @@ export async function scene(canvas, colors) {
         p.position.set(d.x + d.vx * a, d.y + a * (d.vy - 15 * a), d.z + d.vz * a)
         p.scale.setScalar((0.58 - a) * 0.64)
       }
+    for (const fork of forks) if (still || s.elapsed >= fork.userData.until) fork.visible = false
     ray.visible = s.elapsed - rayTime < 0.083
     ray.material.opacity = 1 - (s.elapsed - rayTime) * 11
     blast.visible = !still && s.elapsed - shock < 0.48

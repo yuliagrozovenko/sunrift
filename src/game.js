@@ -1,12 +1,13 @@
 import { LEGACY_LEVELS, random, clamp } from './campaign.js'
 import { expedition, formation, opponent } from './expedition.js'
+import { equip, neighbors, CHAIN_POWER } from './sortie.js'
 const tau = 2 * Math.PI
 export const WAVE_BREAK = 2
 export const SHRINE = { heal: 18, power: 4, rate: 1.65 }
 export const WARNING = { storm: 2, expedition: 2.25 }
 export const LANCE = { warning: 0.88, rush: 0.42, speed: 15, reach: 1.24 }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
-export function arena(level) {
+export function arena(level, kit = null) {
   // Расширение маршрута не меняет ранг, противников и арены первых десяти глав.
   const rank = (Math.min(level, LEGACY_LEVELS) - 1) / (LEGACY_LEVELS - 1),
     rng = random(level + 390),
@@ -48,6 +49,7 @@ export function arena(level) {
     orbs: [],
     result: null,
   }
+  if (kit !== null) s.relics = equip(level, kit)
   spawn(s)
   return s
 }
@@ -197,6 +199,12 @@ function boundary(s, p) {
 function damage(s, n, emit) {
   if (s.inv > 0) return
   s.inv = 0.59
+  if (s.relics?.kit === 'aegis' && s.relics.ready) {
+    s.relics.ready = false
+    s.relics.tally++
+    emit('block')
+    return
+  }
   s.hurt = 0.48
   s.hp = Math.max(0, s.hp - n)
   emit('hurt')
@@ -219,6 +227,19 @@ function strike(s, e, amount, emit, disrupt = false) {
   if (s.kills % 4 === 0 || e.type === 'titan')
     s.gifts.push({ x: e.x, z: e.z, type: s.kills % 8 === 0 ? 'power' : 'heal', id: s.id++ })
 }
+function beam(s, enemy, emit) {
+  const amount = s.power ? 2 : 1
+  strike(s, enemy, amount, emit)
+  if (s.relics?.kit !== 'spark' || !s.relics.ready) return
+  // Заряд тратит попадание, не промах. Цепь не размножается от соседей.
+  s.relics.ready = false
+  const side = neighbors(s, enemy)
+  for (const e of side) strike(s, e, amount, emit)
+  s.relics.tally += side.length
+  if (side.length === 2) s.power = Math.max(s.power, CHAIN_POWER)
+  if (side.length) emit('chain', { from: enemy, side })
+}
+
 export function target(s, assist = false) {
   const h = s.hero,
     dx = Math.sin(h.yaw),
@@ -315,6 +336,7 @@ export function step(s, input, dt, emit = () => {}) {
   if (input.dash && !s.dash) {
     s.inv = Math.max(s.inv, 0.27)
     s.dash = 3
+    if (s.relics?.kit === 'spark') s.relics.ready = true
     emit('dash')
   }
   const rushing = s.dash > 2.8
@@ -332,13 +354,14 @@ export function step(s, input, dt, emit = () => {}) {
       temple.used = true
       s.seals++
       if (temple.boon === 0) s.hp = Math.min(100, s.hp + SHRINE.heal)
-      if (temple.boon === 1) s.pulse = 0
+      if (temple.boon === 1 || s.relics?.kit === 'aegis') s.pulse = 0
       if (temple.boon === 2) s.power = Math.max(SHRINE.power, s.power)
       emit('seal', temple)
     }
   }
   if (input.pulse && !s.pulse) {
     s.pulse = 7
+    if (s.relics?.kit === 'aegis') s.relics.ready = true
     emit('pulse')
     s.orbs = []
     for (const e of s.enemies) {
@@ -359,7 +382,7 @@ export function step(s, input, dt, emit = () => {}) {
       emit('light', enemy)
       if (enemy) {
         s.hit = 0.14
-        strike(s, enemy, s.power ? 2 : 1, emit)
+        beam(s, enemy, emit)
       }
     }
   }

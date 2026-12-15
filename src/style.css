@@ -642,3 +642,67 @@ dialog .guide-back {
   border-radius: var(--radius);
   padding: 0.5em;
 }
+
+#modal .sortie-link,
+#modal .trail {
+  color: #ffdb74;
+}
+#modal:has(.kit) {
+  width: min(440px, 94vw);
+}
+#modal:has(.kit) p {
+  margin: 10px 0;
+  font-size: 15px;
+}
+#modal .kit {
+  --gem: #96f6ff;
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  text-align: left;
+  gap: 5px 10px;
+  padding: 14px;
+  border-color: color-mix(in srgb, var(--gem) 60%, var(--panel));
+  background: linear-gradient(115deg, color-mix(in srgb, var(--gem) 15%, var(--panel)), var(--surface));
+}
+#modal .kit.spark {
+  --gem: #ffdb74;
+}
+.kit svg {
+  grid-row: span 2;
+  width: 30px;
+  height: 30px;
+  margin-top: 0;
+}
+.kit svg,
+.kit b {
+  color: var(--gem);
+}
+.kit span {
+  font-size: 15px;
+  line-height: 1.35;
+}
+.stage-list {
+  border-block: 1px solid var(--line);
+}
+@media (max-width: 380px), (max-height: 510px) {
+  #modal:has(.kit) {
+    padding: 12px;
+  }
+  #modal:has(.kit) h2 {
+    font-size: 22px;
+    margin-bottom: 8px;
+  }
+  #modal .kit {
+    grid-template-columns: 22px 1fr;
+    gap: 2px 6px;
+    padding: 9px;
+  }
+  .kit svg {
+    width: 22px;
+    height: 22px;
+  }
+  #modal:has(.kit) p,
+  .kit span {
+    font-size: 14px;
+  }
+}
