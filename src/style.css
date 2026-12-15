@@ -342,7 +342,6 @@ h1 span {
     font-size: 15px;
   }
   h1 {
-    top: 12%;
     font-size: 9vh;
   }
   #controls {
@@ -355,6 +354,12 @@ h1 span {
   #note {
     top: 22%;
     font-size: 17px;
+  }
+}
+@media (max-height: 500px), (orientation: landscape) and (max-width: 1024px) {
+  h1 {
+    /* Запас для верхнего края наклонной надписи под счётчиком арены. */
+    top: max(13%, calc(var(--hud-row) + 0.4em));
   }
 }
 #boss {

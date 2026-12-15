@@ -1,0 +1,155 @@
+/* Считаем свободную высоту внутри панели VK/ОК, но не сдвигаем центр камеры и прицел. */
+:root[data-vk-insets] {
+  --vk-top: max(var(--inset-top, 0px), env(safe-area-inset-top));
+  --vk-bottom: max(var(--inset-bottom, 0px), env(safe-area-inset-bottom));
+  --vk-left: max(var(--inset-left, 0px), env(safe-area-inset-left));
+  --vk-right: max(var(--inset-right, 0px), env(safe-area-inset-right));
+  --vk-edge: max(6%, var(--vk-bottom));
+  #game {
+    container-type: size;
+    padding: var(--vk-top) var(--vk-right) var(--vk-bottom) var(--vk-left);
+  }
+  header {
+    left: calc(var(--vk-left) + 3%);
+    right: calc(var(--vk-right) + 3%);
+  }
+  #hud,
+  #splash {
+    inset-inline: var(--vk-left) var(--vk-right);
+  }
+  #aim {
+    left: calc(50% + (var(--vk-right) - var(--vk-left)) / 2);
+  }
+  #modal {
+    inset: var(--vk-top) var(--vk-right) var(--vk-bottom) var(--vk-left);
+    max-width: calc(100vw - var(--vk-left) - var(--vk-right) - 8px);
+    max-height: min(92dvh, calc(100dvh - var(--vk-top) - var(--vk-bottom) - 8px));
+  }
+  #stick {
+    bottom: var(--vk-edge);
+  }
+  .touch #power {
+    bottom: max(2%, var(--vk-bottom));
+  }
+  .touch #pulse {
+    bottom: max(9%, var(--vk-bottom));
+  }
+  .touch #dash {
+    bottom: calc(max(9%, var(--vk-bottom)) + 82px);
+  }
+  .launch {
+    bottom: max(4%, var(--vk-bottom));
+  }
+  h1 {
+    top: max(13%, calc(var(--hud-top) + 60px));
+  }
+  @media (orientation: portrait) {
+    h1 {
+      top: max(21%, calc(var(--hud-top) + 60px));
+    }
+    .launch {
+      bottom: max(9%, var(--vk-bottom));
+    }
+  }
+  @media (max-width: 460px) {
+    .touch #power {
+      bottom: calc(var(--vk-edge) + clamp(102px, 24vmin, 144px) + 8px);
+    }
+  }
+  @media (orientation: landscape) and (min-width: 841px) {
+    #boss {
+      top: max(5%, var(--vk-top));
+    }
+  }
+  @media (orientation: landscape) and (min-width: 841px) and (max-height: 500px) {
+    #note {
+      top: max(22%, var(--hud-row));
+    }
+  }
+  @media (max-height: 500px) {
+    h1 {
+      top: calc(var(--hud-top) + 60px);
+      font-size: clamp(15px, calc(32cqh - 46px), 9vh);
+    }
+  }
+  @container (height < 330px) {
+    .touch #pulse {
+      bottom: var(--vk-edge);
+      display: flex;
+      height: 48px;
+      gap: 5px;
+    }
+    .touch #pulse span {
+      font-size: 24px;
+    }
+    .touch #dash {
+      bottom: calc(var(--vk-edge) + 56px);
+    }
+    #stick {
+      width: clamp(72px, calc(100cqh - 122px), 102px);
+    }
+    #radar {
+      width: clamp(42px, calc(100cqh - 178px), 72px);
+    }
+  }
+  @container (height < 330px) and (width <= 460px) {
+    .touch #power {
+      bottom: var(--vk-edge);
+      left: 46%;
+      transform: translateX(-50%);
+      padding: 4px;
+      font-size: 10px;
+    }
+    .touch #pulse {
+      font-size: 11px;
+      padding: 4px;
+    }
+    #stick {
+      width: 80px;
+    }
+    #note {
+      top: var(--hud-row);
+    }
+  }
+  @container (height < 330px) and (width < 300px) {
+    .touch #life i {
+      display: none;
+    }
+    #boss,
+    #compass {
+      width: 84px;
+      font-size: 10px;
+    }
+    #stick {
+      width: 72px;
+    }
+    #note {
+      left: calc(3% + 90px);
+      right: calc(3% + 90px);
+      font-size: 11px;
+    }
+  }
+  @container (height < 230px) {
+    #note {
+      top: calc(var(--hud-row) - 8px);
+      font-size: 11px;
+    }
+    #compass {
+      gap: 0;
+    }
+  }
+  @container (height < 216px) and (width > 460px) {
+    #note {
+      right: calc(3% + 140px);
+    }
+    #compass {
+      width: 132px;
+      grid-auto-flow: column;
+      align-items: center;
+    }
+    #boon {
+      grid-column: 1;
+      grid-row: 1;
+    }
+  }
+}

@@ -27,6 +27,15 @@ async function open(mode, { viewport = { width: 1280, height: 720 }, seed = null
         const { handler, params, type } = e.data
         if (type !== 'vk-connect') return
         window.vkCalls.push(handler)
+        if (handler === 'VKWebAppInit') {
+          window.postMessage(
+            {
+              type: 'VKWebAppUpdateConfig',
+              data: { insets: { top: 44, bottom: 28, left: 0, right: 0 } },
+            },
+            '*'
+          )
+        }
         window.postMessage(
           {
             type: handler + 'Result',
@@ -84,18 +93,55 @@ async function open(mode, { viewport = { width: 1280, height: 720 }, seed = null
   return page
 }
 const act = (name) => '[data-act="' + name + '"]'
-async function checkHud(page, level) {
+async function checkTitle(page) {
+  await page.evaluate(() => document.fonts.ready)
   for (const [width, height] of [
-    [320, 568],
-    [568, 320],
-    [480, 300],
-    [360, 360],
-    [350, 360],
-    [360, 350],
     [320, 320],
+    [360, 360],
+    [568, 320],
+    [720, 540],
+    [800, 600],
+    [390, 844],
+    [1060, 640],
   ]) {
     await page.setViewportSize({ width, height })
-    const issues = await page.evaluate((level) => {
+    const overlaps = await page.evaluate(() => {
+      // Сам h1 занимает всю ширину. Сравниваем именно наклонные строки с соседними элементами.
+      const range = document.createRange()
+      range.selectNodeContents(document.querySelector('#splash h1'))
+      const lines = [...range.getClientRects()].filter((r) => r.width && r.height)
+      if (!lines.length) return ['missing title']
+      return ['menu', 'zone', 'stage', 'wave', 'left', 'go', 'controls'].filter((id) => {
+        const b = document.getElementById(id).getBoundingClientRect()
+        return lines.some((a) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom)
+      })
+    })
+    assert.deepEqual(overlaps, [], 'Title ' + width + '×' + height + ': ' + overlaps.join(', '))
+  }
+}
+async function checkHud(page, level, insets) {
+  const options = { level, insets }
+  const sizes = insets
+    ? [
+        [360, 640],
+        [320, 320],
+        [480, 300],
+        [568, 320],
+        [640, 360],
+      ]
+    : [
+        [320, 568],
+        [568, 320],
+        [480, 300],
+        [360, 360],
+        [350, 360],
+        [360, 350],
+        [320, 320],
+      ]
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    const issues = await page.evaluate(({ level, insets }) => {
+      const { top = 0, bottom = 0, left = 0, right = 0 } = insets || {}
       // Примеряем длинные подписи на копии HUD, не трогая состояние боя.
       const game = document.querySelector('#game').cloneNode(true)
       game.style.visibility = 'hidden'
@@ -119,7 +165,7 @@ async function checkHud(page, level) {
         const errors = []
         if (!get('stage').textContent.includes(String(level).padStart(2, '0'))) errors.push('arena')
         get('note').textContent = 'Печать · Импульс готов'
-        if (level % 5 === 0) {
+        if (level % 5 === 0 || insets) {
           ids.push('boss', 'power')
           get('boss').hidden = false
           get('boss').querySelector('span').textContent = 'Ярость титана'
@@ -131,6 +177,11 @@ async function checkHud(page, level) {
           const el = get(id)
           if (id === 'aim') {
             const box = el.getBoundingClientRect()
+            if (
+              Math.abs(box.x + box.width / 2 - innerWidth / 2) > 0.5 ||
+              Math.abs(box.y + box.height / 2 - innerHeight / 2) > 0.5
+            )
+              errors.push('aim center')
             const ring = -parseFloat(getComputedStyle(el, '::before').top)
             return new DOMRect(box.x - ring, box.y - ring, box.width + 2 * ring, box.height + 2 * ring)
           }
@@ -143,10 +194,10 @@ async function checkHud(page, level) {
           if (
             !a.width ||
             !a.height ||
-            a.left < 0 ||
-            a.top < 0 ||
-            a.right > innerWidth ||
-            a.bottom > innerHeight
+            a.left < left ||
+            a.top < top ||
+            a.right > innerWidth - right ||
+            a.bottom > innerHeight - bottom
           )
             errors.push(ids[i])
           for (let j = 0; j < i; j++) {
@@ -159,13 +210,36 @@ async function checkHud(page, level) {
       } finally {
         game.remove()
       }
-    }, level)
+    }, options)
     assert.deepEqual(issues, [], 'HUD ' + level + ' ' + width + '×' + height + ': ' + issues.join(', '))
   }
+}
+async function setInsets(page, insets, type = 'VKWebAppUpdateInsets') {
+  await page.evaluate(({ type, insets }) => window.postMessage({ type, data: { insets } }, '*'), {
+    type,
+    insets,
+  })
+  await page.waitForFunction((insets) => {
+    const style = document.documentElement.style
+    return Object.entries(insets).every(([k, n]) => style.getPropertyValue('--inset-' + k) === n + 'px')
+  }, insets)
+}
+async function checkBounds(page, selector, { top, bottom, left = 0, right = 0 }) {
+  const box = await page.locator(selector).boundingBox()
+  const { width, height } = page.viewportSize()
+  assert.ok(
+    box &&
+      box.y >= top &&
+      box.y + box.height <= height - bottom &&
+      box.x >= left &&
+      box.x + box.width <= width - right,
+    selector + ' inside VK insets'
+  )
 }
 try {
   await mkdir('release/screens', { recursive: true })
   const page = await open('offline', { viewport: { width: 1060, height: 640 } })
+  await checkTitle(page)
   await page.screenshot({ path: 'release/screens/gameplay.jpg', quality: 92 })
 
   await page.tap('#go')
@@ -243,12 +317,35 @@ try {
   ]) {
     const p = await open(mode, { client, viewport: { width: 672, height: 384 } })
     const click = (name) => p.click(act(name))
+    const insets = client === 'vk' ? { top: 44, bottom: 28 } : { top: 64, bottom: 40 }
+    if (mode === 'vk') {
+      assert.equal(
+        await p.evaluate(() => document.documentElement.style.getPropertyValue('--inset-top')),
+        '44px'
+      )
+      await setInsets(p, insets)
+      await checkBounds(p, '#controls', insets)
+      await p.tap('#go')
+      await checkHud(p, 1, insets)
+    }
     await p.click('#menu')
     if (mode === 'vk') {
+      await checkBounds(p, '#modal', insets)
+      const side = client === 'vk' ? { left: 48, right: 0 } : { left: 0, right: 48 }
+      const rotated = { top: 0, bottom: 0, ...side }
+      await setInsets(p, rotated)
+      await checkBounds(p, '#modal', rotated)
+      await checkHud(p, 1, rotated)
+      await p.setViewportSize({ width: 360, height: 640 })
+      await setInsets(p, insets, 'VKWebAppUpdateConfig')
+      await checkBounds(p, '#modal', { ...side, ...insets })
       assert.match(await p.textContent('#who'), client === 'ok' ? /Одноклассники/ : /ВКонтакте/)
       await click('profile')
       await p.waitForFunction(() => document.querySelector('#who')?.textContent.includes('Марина'))
       await click('shop')
+      await checkBounds(p, '#modal', { ...side, ...insets })
+      await setInsets(p, { top: 0, bottom: 0, left: 0, right: 0 })
+      assert.equal(await p.locator('html[data-vk-insets]').count(), 0)
       await click('ad')
       await p.waitForFunction(() => window.vkCalls.includes('VKWebAppStorageSet'))
       const calls = await p.evaluate(() => window.vkCalls)

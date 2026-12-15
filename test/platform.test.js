@@ -1,6 +1,33 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { storage } from '../src/platform.js'
+import { storage, vk } from '../src/platform.js'
+
+test('failed VK startup releases an early pause and detaches the bridge listener', async () => {
+  let listener
+  const events = []
+  const bridge = {
+    subscribe(fn) {
+      listener = fn
+    },
+    unsubscribe(fn) {
+      assert.equal(fn, listener)
+      listener = null
+    },
+    async send() {
+      listener({ detail: { type: 'VKWebAppViewHide' } })
+      throw Error('offline')
+    },
+  }
+  await assert.rejects(
+    vk(bridge, new URLSearchParams(), (key, paused) => events.push([key, paused])),
+    /offline/
+  )
+  assert.equal(listener, null)
+  assert.deepEqual(events, [
+    ['sdk', true],
+    ['sdk', false],
+  ])
+})
 
 function setup(t, write) {
   t.mock.timers.enable({ apis: ['setTimeout'] })

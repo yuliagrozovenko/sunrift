@@ -95,7 +95,32 @@ export async function yandex(window, paid, pause) {
 
 export async function vk(bridge, query, pause) {
   const platform = basic()
-  await limit(bridge.send('VKWebAppInit'))
+  const edges = ['top', 'right', 'bottom', 'left']
+  function onEvent({ detail }) {
+    const { type, data } = detail
+    if ((type === 'VKWebAppUpdateConfig' || type === 'VKWebAppUpdateInsets') && data?.insets) {
+      const root = document.documentElement
+      for (const k of edges) {
+        const n = data.insets[k]
+        if (Number.isFinite(n) && n >= 0 && n <= 160) root.style.setProperty('--inset-' + k, n + 'px')
+      }
+      root.toggleAttribute(
+        'data-vk-insets',
+        edges.some((k) => parseFloat(root.style.getPropertyValue('--inset-' + k)) > 0)
+      )
+    }
+    if (type === 'VKWebAppViewHide') pause('sdk', true)
+    if (type === 'VKWebAppViewRestore') pause('sdk', false)
+  }
+  // Первый размер панелей может прийти раньше ответа на Init.
+  bridge.subscribe(onEvent)
+  try {
+    await limit(bridge.send('VKWebAppInit'))
+  } catch (error) {
+    bridge.unsubscribe?.(onEvent)
+    pause('sdk', false)
+    throw error
+  }
   let launch = {}
   if (!query.get('vk_user_id') || (!query.get('sign') && import.meta.env?.MODE === 'vk-paid')) {
     try {
@@ -121,16 +146,6 @@ export async function vk(bridge, query, pause) {
     platform.authorized = true
     return true
   }
-  bridge.subscribe(({ detail }) => {
-    if (detail.type === 'VKWebAppUpdateConfig' && detail.data?.insets)
-      for (const k of ['top', 'right', 'bottom', 'left']) {
-        const n = detail.data.insets[k]
-        if (Number.isFinite(n) && n >= 0 && n <= 160)
-          document.documentElement.style.setProperty('--inset-' + k, n + 'px')
-      }
-    if (detail.type === 'VKWebAppViewHide') pause('sdk', true)
-    if (detail.type === 'VKWebAppViewRestore') pause('sdk', false)
-  })
   async function cloud() {
     const { keys } = await limit(bridge.send('VKWebAppStorageGet', { keys: [key] }))
     platform.remote = readSave(keys.find((k) => k.key === key)?.value)
@@ -172,7 +187,10 @@ export async function connect(pause) {
       return await yandex(window, import.meta.env.MODE === 'yandex', pause)
     }
     if (import.meta.env.MODE === 'vk' || import.meta.env.MODE === 'vk-paid') {
-      const { default: bridge } = await import('@vkontakte/vk-bridge')
+      const [{ default: bridge }] = await Promise.all([
+        import('@vkontakte/vk-bridge'),
+        import('./vk-insets.css'),
+      ])
       return await vk(bridge, new URLSearchParams(location.search), pause)
     }
   } catch (e) {
