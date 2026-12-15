@@ -3,6 +3,7 @@ import { $, session, label } from './session.js'
 import { chapters, chapter, clamp } from './campaign.js'
 import { activeShrine, arena, step } from './game.js'
 import { scene } from './scene.js'
+import { BOONS, fieldGuide } from './field-guide.js'
 const options = {
   title: 'Солнечный разлом',
   map: 'Выбор арены',
@@ -15,7 +16,8 @@ const options = {
   skinLabel: 'Цвет луча',
   skins: ['Лазурит', 'Рубин', 'Аметист', 'Нефрит', 'Сердце солнца'],
   colors: ['#18dcff', '#ff135a', '#bf56ff', '#14ffac', '#ffb900'],
-  help: `<p>Золотой круг на радаре отмечает святилище. Под радаром виден его бонус: лечение, импульс или усиление. Задержитесь в круге на 0,61 с, пока не закончилась волна. Если выйти, заряд постепенно спадёт. Соберите нужное число печатей и завершите арену, чтобы получить знак солнца и 20 осколков.</p>
+  help: `<p>Откройте «Журнал арены» в паузе, клавишей J или касанием подписи под радаром. Там показаны эффект святилища, собранные печати и советы против видимых угроз.</p>
+    <p>Золотой круг на радаре отмечает святилище. Под радаром виден его бонус: лечение, импульс или усиление. Задержитесь в круге на 0,61 с, пока не закончилась волна. Если выйти, заряд постепенно спадёт. Соберите нужное число печатей и завершите арену, чтобы получить знак солнца и 20 осколков.</p>
     <p>Между волнами голубой пунктир на радаре показывает следующее святилище. Можно заранее занять место, но заряд пойдёт только в золотом круге.</p>
     <p>Переживите все волны. Стражи отмечены на радаре красным, бонусы зелёным. Двигайтесь, чтобы избегать красных сфер. На аренах с бурей покиньте красный круг за две секунды.</p>
     <p>С 161-й арены встречаются новые отряды. Стреляйте по щиту, пока он не расколется, или снимите его импульсом. Когда копейщик чертит дорожку, уйдите вбок. Прядильщик выпускает пару снарядов. На аренах с огнём покиньте подсвеченную полосу или круг.</p>
@@ -87,6 +89,8 @@ function focus(on) {
   if (document.pointerLockElement === canvas) document.exitPointerLock()
 }
 $('go').onclick = start
+const boonButton = $('boon')
+boonButton.onclick = app.guide
 document.addEventListener('pointerlockchange', () => {
   const was = locked
   locked = document.pointerLockElement === canvas
@@ -94,7 +98,15 @@ document.addEventListener('pointerlockchange', () => {
 })
 addEventListener('keydown', (e) => {
   if (e.repeat || $('modal').open) return
-  if (ready && ['Space', 'Enter'].includes(e.code)) {
+  const activate = e.code === 'Space' || e.code === 'Enter'
+  // Клавиши на кнопках активируют саму кнопку, а не атаку или старт арены.
+  if (
+    activate &&
+    e.target instanceof Element &&
+    e.target.closest('button, a[href], input, select, textarea, summary, [contenteditable="true"]')
+  )
+    return
+  if (ready && activate) {
     e.preventDefault()
     start()
     return
@@ -201,7 +213,6 @@ function emit(kind, e) {
   }
 }
 const ctx = $('radar').getContext('2d')
-const blessings = ['Лечение', 'Импульс', 'Усиление']
 function radar(s, glyph) {
   const h = s.hero
   ctx.setTransform(2, 0, 0, 2, 114, 114)
@@ -299,8 +310,14 @@ function update() {
   $('aim').classList.toggle('hit', s.hit > 0)
   $('vignette').style.boxShadow = s.hurt ? 'inset 0 0 14vmin 7vmin rgba(219,18,42,' + s.hurt * 1.6 + ')' : ''
   const glyph = s.nextShrine ?? activeShrine(s)
-  $('boon').classList.toggle('preview', !!s.nextShrine)
-  label('boon', glyph ? blessings[glyph.boon] : '')
+  boonButton.classList.toggle('preview', !!s.nextShrine)
+  boonButton.classList.toggle('guide-only', !glyph)
+  const boon = glyph ? BOONS[glyph.boon].title : ''
+  const chip = boon || 'Журнал'
+  if (boonButton.textContent !== chip) {
+    label('boon', chip)
+    boonButton.setAttribute('aria-label', (boon ? boon + '. ' : '') + 'Открыть журнал арены')
+  }
   if (s.elapsed > noteEnd) {
     if (s.nextShrine) label('note', 'Волна через ' + Math.ceil(s.wait) + ' с')
     else label('note', glyph?.charge ? 'Печать · ' + Math.floor(glyph.charge * 100) + '%' : '')
@@ -345,5 +362,5 @@ function frame(now) {
   }
   requestAnimationFrame(frame)
 }
-app.attach({ load, focus })
+app.attach({ load, focus, brief: () => fieldGuide(state) })
 requestAnimationFrame(frame)

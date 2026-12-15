@@ -6,8 +6,11 @@ import { fresh } from '../src/campaign.js'
 
 const browser = await launchBrowser()
 const errors = []
-async function open(mode, { viewport = { width: 1280, height: 720 }, seed = null, client = 'ok' } = {}) {
-  const page = await browser.newPage({ viewport, hasTouch: true, reducedMotion: 'reduce' })
+async function open(
+  mode,
+  { viewport = { width: 1280, height: 720 }, seed = null, client = 'ok', hasTouch = true } = {}
+) {
+  const page = await browser.newPage({ viewport, hasTouch, reducedMotion: 'reduce' })
   page.setDefaultTimeout(16000)
   page.on('pageerror', (e) => errors.push(mode + ' ' + e.message))
   page.on('console', (m) => {
@@ -236,6 +239,83 @@ async function checkBounds(page, selector, { top, bottom, left = 0, right = 0 })
     selector + ' inside VK insets'
   )
 }
+async function checkGuidePause(page) {
+  const snapshot = () =>
+    page.evaluate(() => ({
+      hud: ['stage', 'wave', 'left', 'hp', 'cd', 'dash', 'power', 'note'].map(
+        (id) => document.getElementById(id).textContent
+      ),
+      save: Object.entries(localStorage).filter(([key]) => key.startsWith('sunrift_v1')),
+    }))
+  const before = await snapshot()
+  await page.waitForTimeout(380)
+  assert.deepEqual(await snapshot(), before, 'Guide must pause the fight and not write progress')
+  assert.deepEqual(
+    await page.locator('#modal').evaluate((modal) => {
+      const rect = modal.getBoundingClientRect()
+      const back = modal.querySelector('.guide-back').getBoundingClientRect()
+      const gear = modal.querySelector('.guide-gear').getBoundingClientRect()
+      return [
+        rect.top >= 0 && rect.left >= 0 && rect.bottom <= innerHeight && rect.right <= innerWidth,
+        modal.scrollWidth <= modal.clientWidth + 1,
+        back.height >= 44 && back.bottom <= rect.bottom,
+        innerWidth !== 320 || innerHeight !== 320 || gear.bottom <= rect.bottom,
+        modal.getAnimations({ subtree: true }).length,
+      ]
+    }),
+    [true, true, true, true, 0],
+    'Guide fits compact screens and does not animate'
+  )
+}
+
+async function checkGuideKeyboard() {
+  const page = await open('yandex-ads', { hasTouch: false, viewport: { width: 800, height: 600 } })
+  try {
+    const calls = () => page.evaluate(() => window.calls)
+    await page.keyboard.press('j')
+    assert.match(await page.textContent('#modal-heading'), /Журнал арены/)
+    assert.equal(await page.locator(':focus').textContent(), 'К заставке')
+    assert.deepEqual(await calls(), ['ready'])
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('#modal', { state: 'hidden' })
+    assert.equal(await page.isVisible('#splash'), true)
+    assert.equal(await page.isVisible('#hud'), false)
+    await page.locator('#menu').focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await page.textContent('#modal-heading'), 'Солнечный разлом')
+    assert.deepEqual(await calls(), ['ready'])
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('#modal', { state: 'hidden' })
+    await page.evaluate(() => document.activeElement?.blur())
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('#hud')
+    assert.deepEqual(await calls(), ['ready', 'start'])
+    await page.locator('#boon').focus()
+    await page.keyboard.press('Space')
+    assert.match(await page.textContent('#modal-heading'), /Журнал арены/)
+    await checkGuidePause(page)
+    assert.deepEqual(await calls(), ['ready', 'start', 'stop'])
+    await page.evaluate(() => {
+      window.events.game_api_pause()
+      window.events.game_api_resume()
+    })
+    assert.deepEqual(await calls(), ['ready', 'start', 'stop'])
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('#modal', { state: 'hidden' })
+    assert.deepEqual(await calls(), ['ready', 'start', 'stop', 'start'])
+    await page.keyboard.press('p')
+    await page.waitForSelector('#modal')
+    await page.locator(act('guide')).focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    assert.equal(await page.textContent('#modal-heading'), 'Солнечный разлом')
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.act), 'guide')
+    assert.deepEqual(await calls(), ['ready', 'start', 'stop', 'start', 'stop'])
+  } finally {
+    await page.close()
+  }
+}
+
 try {
   await mkdir('release/screens', { recursive: true })
   const page = await open('offline', { viewport: { width: 1060, height: 640 } })
@@ -250,8 +330,15 @@ try {
       document.querySelector('#cd').textContent.includes('с') &&
       document.querySelector('#left').textContent !== 'Врагов 5'
   )
-  // На первой арене автоатака завершает волну без движения героя.
   await page.setViewportSize({ width: 320, height: 320 })
+  assert.equal(await page.locator('#boon').getAttribute('aria-label'), 'Усиление. Открыть журнал арены')
+  await page.tap('#boon')
+  assert.equal(await page.textContent('#modal-heading'), 'Журнал арены')
+  assert.match(await page.textContent('.guide-shrine'), /Двойной урон лучом не менее 4 с/)
+  await checkGuidePause(page)
+  await page.tap('.guide-back')
+  await page.waitForSelector('#modal', { state: 'hidden' })
+  // На первой арене автоатака завершает волну без движения героя.
   const preview = await page.waitForFunction(
     () => {
       const boon = document.querySelector('#boon.preview')
@@ -306,8 +393,12 @@ try {
   const { bottom, ringTop } = await claim.jsonValue()
   assert.ok(bottom < ringTop, 'Shrine message overlaps the reticle at 360×360')
   await shrine.waitForFunction(() => document.getElementById('stage').textContent.includes('◆ 1/1'))
-  assert.equal(await shrine.textContent('#boon'), '')
-  assert.equal(await shrine.isVisible('#boon'), false)
+  assert.equal(await shrine.textContent('#boon'), 'Журнал')
+  assert.equal(await shrine.isVisible('#boon'), true)
+  await shrine.tap('#boon')
+  assert.match(await shrine.textContent('.guide-shrine'), /Печать на этой волне уже получена/)
+  await checkGuidePause(shrine)
+  await shrine.tap('.guide-back')
   await checkHud(shrine, 3)
   await shrine.close()
   for (const level of [75, 150]) {
@@ -375,6 +466,8 @@ try {
   await late.waitForTimeout(360)
   await late.screenshot({ path: 'release/screens/mobile.jpg', quality: 88 })
   await late.close()
+  await checkGuideKeyboard()
+  console.log('Field guide keyboard, touch, freeze and SDK pause transitions OK')
   console.log('Offline and web builds OK')
   for (const [mode, client] of [
     ['vk', 'vk'],

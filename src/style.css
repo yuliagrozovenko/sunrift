@@ -179,7 +179,10 @@ h1 span {
   height: auto;
 }
 #boon {
+  position: relative;
+  pointer-events: auto;
   display: flex;
+  min-width: 44px;
   align-items: center;
   gap: 5px;
   padding: 4px 7px;
@@ -196,17 +199,149 @@ h1 span {
   display: none;
 }
 #boon::before {
-  content: '';
-  border: 2px solid #ffce48;
+  content: '?';
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 1px solid #ffce48;
   border-radius: 50%;
-  width: 5px;
-  height: 5px;
+  width: 13px;
+  height: 13px;
+  font-size: 10px;
+}
+#boon::after {
+  /* Увеличиваем область касания, не сдвигая радар и прицел. */
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 44px;
 }
 #boon.preview {
   color: #b6f9ff;
 }
 #boon.preview::before {
   border: 2px dashed #64efff;
+}
+#boon.guide-only {
+  color: #ffeede;
+}
+#boon.guide-only::before {
+  border-color: #e2cabc;
+}
+dialog .guide-back {
+  margin-bottom: 12px;
+}
+.arena-guide {
+  text-align: left;
+  font-size: 14px;
+}
+.arena-guide h3 {
+  margin: 0 0 7px;
+  font-size: 16px;
+  color: #ffdd90;
+}
+.arena-guide p {
+  margin: 4px 0;
+}
+.arena-guide .guide-kicker {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: #ffe6aa;
+  margin-bottom: 9px;
+}
+.guide-shrine {
+  border: 1px solid #b9844c;
+  background: #42272f;
+  border-radius: 8px;
+  padding: 10px;
+}
+.guide-shrine.forecast {
+  border-style: dashed;
+  border-color: #6bbed3;
+}
+.guide-shrine.forecast h3 {
+  color: #a4efff;
+}
+.guide-hint {
+  color: #f2d5a5;
+}
+.guide-gear {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 6px;
+  margin-block: 10px 14px;
+}
+.guide-gear div {
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: #4a2b31;
+}
+.guide-gear dt {
+  color: #ffdf97;
+}
+.guide-gear dd {
+  margin: 0;
+}
+.arena-guide ul {
+  margin: 0;
+  padding-inline-start: 18px;
+}
+.arena-guide li {
+  margin-bottom: 8px;
+}
+.arena-guide summary {
+  display: list-item;
+  min-height: 44px;
+  padding-block: 12px 8px;
+  color: #ffdd90;
+  cursor: pointer;
+}
+.arena-guide summary:focus-visible {
+  outline: 2px solid #ffd45e;
+}
+/* Короткое окно показывает и бонус, и состояние боя до прокрутки. */
+@media (max-width: 360px), (max-height: 420px) {
+  #modal:has(.arena-guide) {
+    padding: 11px 14px;
+  }
+  #modal:has(.arena-guide) h2 {
+    margin: 3px 0 8px;
+    font-size: 21px;
+  }
+  #modal .guide-back {
+    margin: 0 0 6px;
+  }
+  .arena-guide {
+    font-size: 13px;
+  }
+  .arena-guide p {
+    line-height: 1.25;
+  }
+  .arena-guide h3 {
+    margin-bottom: 4px;
+    font-size: 14px;
+  }
+  .arena-guide .guide-kicker {
+    margin-bottom: 6px;
+  }
+  .guide-shrine {
+    padding: 6px 8px;
+  }
+  .guide-shrine p {
+    margin: 2px 0;
+  }
+  .guide-gear {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin-block: 6px 9px;
+  }
+  .guide-gear div {
+    padding: 5px;
+  }
 }
 #chapterJump {
   min-width: 0;

@@ -2,6 +2,8 @@ import { LEGACY_LEVELS, random, clamp } from './campaign.js'
 import { expedition, formation, opponent } from './expedition.js'
 const tau = 2 * Math.PI
 export const WAVE_BREAK = 2
+export const SHRINE = { heal: 18, power: 4, rate: 1.65 }
+export const WARNING = { storm: 2, expedition: 2.25 }
 export const LANCE = { warning: 0.88, rush: 0.42, speed: 15, reach: 1.24 }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 export function arena(level) {
@@ -288,7 +290,7 @@ function weather(s, emit) {
               inner: 0,
               outer: radius,
             }))
-    s.hazard = { kind, marks, until: s.elapsed + 2.25 }
+    s.hazard = { kind, marks, until: s.elapsed + WARNING.expedition }
     s.stormAt = s.elapsed + Math.max(5.5, 7.7 - s.plan.chapter * 0.11)
     emit('hazard', s.hazard)
   }
@@ -325,13 +327,13 @@ export function step(s, input, dt, emit = () => {}) {
   const temple = activeShrine(s)
   if (temple) {
     const inside = dist(h, temple) <= 2.65
-    temple.charge = clamp(temple.charge + dt * (inside ? 1.65 : -0.47), 0, 1)
+    temple.charge = clamp(temple.charge + dt * (inside ? SHRINE.rate : -0.47), 0, 1)
     if (temple.charge === 1) {
       temple.used = true
       s.seals++
-      if (temple.boon === 0) s.hp = Math.min(100, s.hp + 18)
+      if (temple.boon === 0) s.hp = Math.min(100, s.hp + SHRINE.heal)
       if (temple.boon === 1) s.pulse = 0
-      if (temple.boon === 2) s.power = Math.max(4, s.power)
+      if (temple.boon === 2) s.power = Math.max(SHRINE.power, s.power)
       emit('seal', temple)
     }
   }
@@ -421,7 +423,7 @@ export function step(s, input, dt, emit = () => {}) {
     }
   }
   if (s.storm && s.elapsed >= s.stormAt && s.enemies.length) {
-    s.mark = { x: h.x, z: h.z, until: s.elapsed + 2 }
+    s.mark = { x: h.x, z: h.z, until: s.elapsed + WARNING.storm }
     s.stormAt = s.elapsed + 6.5
     emit('storm')
   }

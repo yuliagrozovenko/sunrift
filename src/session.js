@@ -1,6 +1,7 @@
 import { boutique } from './boutique.js'
 import { connect, storage } from './platform.js'
 import { contract, win, LEVELS, chapters, chapter } from './campaign.js'
+import { guideContent } from './field-guide.js'
 export const $ = (id) => document.getElementById(id)
 export function label(id, value) {
   const el = $(id)
@@ -39,6 +40,7 @@ export async function session(options) {
     start,
     finish,
     menu,
+    guide: openGuide,
     stages,
     shop,
     beep,
@@ -107,7 +109,7 @@ export async function session(options) {
   }
   function show(title, content, handlers, back) {
     if (pending) return
-    modal.innerHTML = `<h2>${title}</h2>${content}`
+    modal.innerHTML = `<h2 id="modal-heading">${title}</h2>${content}`
     modal.onclick = (e) => {
       const action = e.target.closest('button')?.dataset.act
       if (action && !pending && Object.hasOwn(handlers, action)) handlers[action]()
@@ -123,6 +125,23 @@ export async function session(options) {
   function resume() {
     modal.close()
     sync()
+  }
+  function guide(back, backLabel) {
+    if (!game?.brief || finished || pending || holds.size) return
+    show('Журнал арены', button('back', backLabel, 'guide-back') + guideContent(game.brief()), { back }, back)
+    modal.querySelector('.guide-back')?.focus({ preventScroll: true })
+  }
+  function openGuide() {
+    if (!modal.open) guide(resume, started ? 'Вернуться в бой' : 'К заставке')
+  }
+  function guideFromMenu() {
+    guide(
+      () => {
+        menu()
+        modal.querySelector('[data-act="guide"]')?.focus({ preventScroll: true })
+      },
+      started ? 'К паузе' : 'В меню'
+    )
   }
   function finish(stars, summary, achieved = false) {
     if (finished) return
@@ -330,6 +349,7 @@ export async function session(options) {
     show(
       options.title,
       button('play', started ? 'Продолжить' : 'К игре', 'primary') +
+        button('guide', 'Журнал арены') +
         button('map', options.map) +
         button('restart', 'Начать заново') +
         button('shop', options.shop) +
@@ -338,6 +358,7 @@ export async function session(options) {
         `<p id="who"></p>${auth}<p role="status">${message}</p>`,
       {
         play: resume,
+        guide: guideFromMenu,
         map: () => stages(),
         restart: () => load(),
         shop: () => shop(),
@@ -405,6 +426,10 @@ export async function session(options) {
     if (modal.open || !game || e.repeat || holds.size) return
     if (e.key === 'Escape' || e.code === 'KeyP') menu()
     if (e.code === 'KeyM') mute()
+    if (e.code === 'KeyJ') {
+      e.preventDefault()
+      openGuide()
+    }
   })
   sdk = await connect(hold)
   store = storage(sdk)
