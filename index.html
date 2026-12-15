@@ -31,7 +31,10 @@
         </div>
       </section>
       <div id="hud" hidden>
-        <canvas id="radar" width="228" height="228"></canvas>
+        <div id="compass">
+          <canvas id="radar" width="228" height="228" aria-label="Радар арены"></canvas>
+          <button id="boon" type="button" aria-label="Открыть журнал арены"></button>
+        </div>
         <div id="boss" hidden>
           <span>Титан</span><i><em></em></i>
         </div>
@@ -46,7 +49,7 @@
         <div id="stick"><i></i></div>
       </div>
     </main>
-    <dialog id="modal"></dialog>
+    <dialog id="modal" aria-labelledby="modal-heading"></dialog>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

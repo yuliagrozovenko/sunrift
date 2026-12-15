@@ -1,6 +1,32 @@
-export const CHAPTER = 16
-export const LEVELS = 160
-export const chapter = (level) => Math.floor((level - 1) / CHAPTER)
+import { tours, TOUR_SIZE } from './expedition.js'
+
+const original = [
+  'Врата рассвета',
+  'Город песков',
+  'Золотой каньон',
+  'Зеркала солнца',
+  'Площадь бурь',
+  'Гнездо скарабея',
+  'Каменный круг',
+  'Небесный мост',
+  'Обитель титанов',
+  'Око вечности',
+]
+const originalSize = 16
+export const LEGACY_LEVELS = original.length * originalSize
+export const LEVELS = LEGACY_LEVELS + tours.length * TOUR_SIZE
+export const chapters = [
+  ...original.map((name, i) => ({ name, first: i * originalSize + 1, last: (i + 1) * originalSize })),
+  ...tours.map(([name], i) => ({
+    name,
+    first: LEGACY_LEVELS + i * TOUR_SIZE + 1,
+    last: LEGACY_LEVELS + (i + 1) * TOUR_SIZE,
+  })),
+]
+export const chapter = (level) =>
+  level <= LEGACY_LEVELS
+    ? Math.floor((level - 1) / originalSize)
+    : original.length + Math.floor((level - LEGACY_LEVELS - 1) / TOUR_SIZE)
 export function fresh() {
   return { v: 1, updated: 0, stars: [], level: 1, credits: 0, skin: 0, owned: [0], sound: true, run: null }
 }
@@ -24,6 +50,10 @@ export function readSave(raw) {
       !s.owned.includes(0) ||
       !s.owned.every((n) => [0, 1, 2, 3].includes(n)) ||
       ![0, 1, 2, 3, 4].includes(s.skin) ||
+      (s.medals !== undefined &&
+        (!Array.isArray(s.medals) ||
+          s.medals.length > LEVELS ||
+          !s.medals.every((v) => Number.isInteger(v) && v > 0 && v <= s.stars.length))) ||
       typeof s.sound !== 'boolean'
     )
       return null
@@ -54,3 +84,10 @@ export function random(seed) {
 }
 
 export const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
+
+export function contract(s, success) {
+  if (!success || !s.stars[s.level - 1] || s.medals?.includes(s.level)) return 0
+  ;(s.medals ??= []).push(s.level)
+  s.credits += 20
+  return 20
+}

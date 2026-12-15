@@ -17,6 +17,9 @@
   --on: #341613;
   --surface: #482428;
   --radius: 5px;
+  --hud-inset: max(var(--inset-top, 0px), env(safe-area-inset-top), 12px);
+  --hud-top: calc(3.6% + var(--hud-inset));
+  --hud-row: calc(var(--hud-top) + 50px);
 }
 #scene {
   position: absolute;
@@ -47,7 +50,7 @@ header,
 }
 header {
   position: absolute;
-  top: 3.6%;
+  top: var(--hud-top);
   left: 3%;
   right: 3%;
   display: flex;
@@ -71,6 +74,7 @@ header small {
 .counter {
   text-align: right;
   margin-left: auto;
+  white-space: nowrap;
 }
 h1 {
   text-align: center;
@@ -161,12 +165,200 @@ h1 span {
   inset: -13px;
   border-width: 4px;
 }
-#radar {
+#compass {
   position: absolute;
   right: 3%;
-  top: calc(3.6% + 55px);
+  top: var(--hud-row);
+  display: grid;
+  justify-items: center;
+  width: clamp(88px, 15vmin, 128px);
+  gap: 4px;
+}
+#radar {
   width: clamp(72px, 15vmin, 128px);
   height: auto;
+}
+#boon {
+  position: relative;
+  pointer-events: auto;
+  display: flex;
+  min-width: 44px;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 12px;
+  color: #ffe599;
+  background: #27101eda;
+  font:
+    clamp(11px, 1.9vmin, 14px)/1.1 Body,
+    sans-serif;
+  text-transform: none;
+  white-space: nowrap;
+}
+#boon:empty {
+  display: none;
+}
+#boon::before {
+  content: '?';
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 1px solid #ffce48;
+  border-radius: 50%;
+  width: 13px;
+  height: 13px;
+  font-size: 10px;
+}
+#boon::after {
+  /* Увеличиваем область касания, не сдвигая радар и прицел. */
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 44px;
+}
+#boon.preview {
+  color: #b6f9ff;
+}
+#boon.preview::before {
+  border: 2px dashed #64efff;
+}
+#boon.guide-only {
+  color: #ffeede;
+}
+#boon.guide-only::before {
+  border-color: #e2cabc;
+}
+dialog .guide-back {
+  margin-bottom: 12px;
+}
+.arena-guide {
+  text-align: left;
+  font-size: 14px;
+}
+.arena-guide h3 {
+  margin: 0 0 7px;
+  font-size: 16px;
+  color: #ffdd90;
+}
+.arena-guide p {
+  margin: 4px 0;
+}
+.arena-guide .guide-kicker {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: #ffe6aa;
+  margin-bottom: 9px;
+}
+.guide-shrine {
+  border: 1px solid #b9844c;
+  background: #42272f;
+  border-radius: 8px;
+  padding: 10px;
+}
+.guide-shrine.forecast {
+  border-style: dashed;
+  border-color: #6bbed3;
+}
+.guide-shrine.forecast h3 {
+  color: #a4efff;
+}
+.guide-hint {
+  color: #f2d5a5;
+}
+.guide-gear {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 6px;
+  margin-block: 10px 14px;
+}
+.guide-gear div {
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: #4a2b31;
+}
+.guide-gear dt {
+  color: #ffdf97;
+}
+.guide-gear dd {
+  margin: 0;
+}
+.arena-guide ul {
+  margin: 0;
+  padding-inline-start: 18px;
+}
+.arena-guide li {
+  margin-bottom: 8px;
+}
+.arena-guide summary {
+  display: list-item;
+  min-height: 44px;
+  padding-block: 12px 8px;
+  color: #ffdd90;
+  cursor: pointer;
+}
+.arena-guide summary:focus-visible {
+  outline: 2px solid #ffd45e;
+}
+/* Короткое окно показывает и бонус, и состояние боя до прокрутки. */
+@media (max-width: 360px), (max-height: 420px) {
+  #modal:has(.arena-guide) {
+    padding: 11px 14px;
+  }
+  #modal:has(.arena-guide) h2 {
+    margin: 3px 0 8px;
+    font-size: 21px;
+  }
+  #modal .guide-back {
+    margin: 0 0 6px;
+  }
+  .arena-guide {
+    font-size: 13px;
+  }
+  .arena-guide p {
+    line-height: 1.25;
+  }
+  .arena-guide h3 {
+    margin-bottom: 4px;
+    font-size: 14px;
+  }
+  .arena-guide .guide-kicker {
+    margin-bottom: 6px;
+  }
+  .guide-shrine {
+    padding: 6px 8px;
+  }
+  .guide-shrine p {
+    margin: 2px 0;
+  }
+  .guide-gear {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin-block: 6px 9px;
+  }
+  .guide-gear div {
+    padding: 5px;
+  }
+}
+#chapterJump {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  color: var(--ink);
+  color-scheme: dark;
+  background: #482428;
+  border: 1px solid #bc804d;
+  border-radius: 6px;
+  padding: 5px 6px;
+  font:
+    800 13px/1.1 Body,
+    sans-serif;
+}
+.chapterRange {
+  color: #ffdd90;
 }
 #life,
 #pulse,
@@ -253,7 +445,7 @@ h1 span {
 }
 .touch #life {
   bottom: auto;
-  top: calc(3.6% + 55px);
+  top: var(--hud-row);
   padding: 4px 8px;
   font-size: 20px;
   gap: 5px;
@@ -301,11 +493,13 @@ h1 span {
   }
 }
 @media (max-height: 500px) {
+  :root {
+    --hud-top: var(--hud-inset);
+  }
   header {
     font-size: 15px;
   }
   h1 {
-    top: 12%;
     font-size: 9vh;
   }
   #controls {
@@ -318,6 +512,12 @@ h1 span {
   #note {
     top: 22%;
     font-size: 17px;
+  }
+}
+@media (max-height: 500px), (orientation: landscape) and (max-width: 1024px) {
+  h1 {
+    /* Запас для верхнего края наклонной надписи под счётчиком арены. */
+    top: max(13%, calc(var(--hud-row) + 0.4em));
   }
 }
 #boss {
@@ -363,24 +563,401 @@ h1 span {
   font-size: 12px;
   min-height: 44px;
 }
-@media (orientation: portrait) {
+@media (orientation: portrait), (max-width: 840px) {
   #boss {
-    top: 12%;
+    top: calc(var(--hud-row) + 40px);
+    left: 3%;
+    width: 124px;
+    transform: none;
     font-size: 12px;
   }
   #boss i {
-    width: 30vw;
+    width: 100%;
   }
+}
+@media (orientation: portrait) {
   #dash {
     font-size: 12px;
   }
+  #note {
+    top: max(28%, calc(var(--hud-row) + 106px));
+    font-size: clamp(14px, 4.7vw, 22px);
+  }
 }
-@media (max-height: 500px) {
-  #boss {
-    top: 6%;
+@media (max-width: 460px) {
+  header {
+    font-size: clamp(13px, 4.2vw, 15px);
+    gap: 6px;
+  }
+  header small {
+    font-size: clamp(9px, 2.7vw, 10px);
+  }
+  .touch #power {
+    bottom: calc(6% + clamp(102px, 24vmin, 144px) + 8px);
+    left: 5%;
+    transform: none;
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+}
+/* В невысоком квадратном окне под радаром уже находится прицел. */
+@media (orientation: landscape) and (max-width: 840px), (orientation: portrait) and (max-height: 430px) {
+  #note {
+    top: calc(var(--hud-row) + 8px);
+    left: calc(3% + 136px);
+    right: calc(3% + 96px);
+    width: auto;
+    font-size: clamp(14px, 2.8vw, 18px);
+    text-wrap: balance;
+  }
+  .touch #life i {
+    width: 44px;
+  }
+}
+@media (max-width: 460px) and (max-height: 430px) {
+  #note {
+    left: calc(3% + 130px);
+    right: calc(3% + 94px);
     font-size: 12px;
   }
-  #boss i {
-    width: 20vw;
+}
+@media (orientation: landscape) and (max-height: 375px) {
+  .touch #pulse {
+    display: flex;
+    height: 48px;
+    gap: 5px;
+    bottom: max(6%, var(--inset-bottom, 0px), env(safe-area-inset-bottom));
+  }
+  .touch #pulse span {
+    font-size: 24px;
+  }
+  .touch #dash {
+    bottom: calc(max(6%, var(--inset-bottom, 0px), env(safe-area-inset-bottom)) + 56px);
+  }
+}
+
+.badge-win {
+  background: var(--accent);
+  color: var(--on);
+  border-radius: var(--radius);
+  padding: 0.5em;
+}
+
+#modal .sortie-link,
+#modal .trail {
+  color: #ffdb74;
+}
+#modal:has(.kit) {
+  width: min(440px, 94vw);
+}
+#modal:has(.kit) p {
+  margin: 10px 0;
+  font-size: 15px;
+}
+#modal .kit {
+  --gem: #96f6ff;
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  text-align: left;
+  gap: 5px 10px;
+  padding: 14px;
+  border-color: color-mix(in srgb, var(--gem) 60%, var(--panel));
+  background: linear-gradient(115deg, color-mix(in srgb, var(--gem) 15%, var(--panel)), var(--surface));
+}
+#modal .kit.spark {
+  --gem: #ffdb74;
+}
+.kit svg {
+  grid-row: span 2;
+  width: 30px;
+  height: 30px;
+  margin-top: 0;
+}
+.kit svg,
+.kit b {
+  color: var(--gem);
+}
+.kit span {
+  font-size: 15px;
+  line-height: 1.35;
+}
+/* Прокручивается только разбор: повтор, смена набора и выход остаются видны. */
+#modal[open]:has(> .sortie-actions) {
+  --sortie-top: var(--vk-top, env(safe-area-inset-top, 0px));
+  --sortie-right: var(--vk-right, env(safe-area-inset-right, 0px));
+  --sortie-bottom: var(--vk-bottom, env(safe-area-inset-bottom, 0px));
+  --sortie-left: var(--vk-left, env(safe-area-inset-left, 0px));
+  inset: var(--sortie-top) var(--sortie-right) var(--sortie-bottom) var(--sortie-left);
+  max-width: calc(100vw - var(--sortie-left) - var(--sortie-right) - 8px);
+  max-height: min(92dvh, calc(100dvh - var(--sortie-top) - var(--sortie-bottom) - 8px));
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  /* При совсем низком доступном окне сам диалог тоже можно прокрутить. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: clamp(8px, 2.4vmin, 18px);
+}
+#modal:has(> .sortie-actions) h2 {
+  flex: none;
+  margin: 0 0 2px;
+  font-size: clamp(16px, 8cqi, 28px);
+}
+.sortie-report {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+/* Сохраняем хотя бы две строки в окне разбора при больших системных полях. */
+.sortie-report[tabindex] {
+  min-height: 44px;
+}
+.sortie-report:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+#modal .sortie-report,
+#modal .sortie-report p {
+  margin: 0;
+  font-size: 14px;
+}
+#modal .sortie-report > p:not(:last-child) {
+  margin-bottom: 4px;
+}
+.sortie-report .stage-list {
+  padding: 2px 6px;
+  margin-bottom: 4px;
+  border-block: 1px solid var(--line);
+  background: #42272f;
+}
+.sortie-report .stage-list p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 8px;
+  padding: 3px 0;
+  text-align: left;
+}
+.sortie-report .stage-list p + p {
+  border-top: 1px solid #89533775;
+}
+.sortie-report .sortie-tip {
+  color: #ffdd90;
+}
+.relic-count,
+#modal .switch-kit {
+  color: #ffdb74;
+}
+.sortie-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#modal .sortie-actions button {
+  flex: 1 1 88px;
+  width: auto;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 6px;
+  font-size: clamp(13px, 3.8vw, 15px);
+  overflow-wrap: anywhere;
+}
+@container (width < 235px) {
+  #modal .sortie-report,
+  #modal .sortie-report p {
+    font-size: 13px;
+  }
+}
+@container (190px <= width < 235px) {
+  #modal .sortie-actions:has(.switch-kit) button {
+    flex-basis: 58px;
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 380px), (max-height: 510px) {
+  #modal:has(.kit) {
+    padding: 12px;
+  }
+  #modal:has(.kit) h2 {
+    font-size: 22px;
+    margin-bottom: 8px;
+  }
+  #modal .kit {
+    grid-template-columns: 22px 1fr;
+    gap: 2px 6px;
+    padding: 9px;
+  }
+  .kit svg {
+    width: 22px;
+    height: 22px;
+  }
+  #modal:has(.kit) p,
+  .kit span {
+    font-size: 14px;
+  }
+}
+
+/* Солнце и три звезды показывают результат, текст дублирует каждый символ. */
+.atlas-link {
+  color: #b6f9ff;
+  background: linear-gradient(110deg, #242043, #442139);
+  border-color: #9c798f;
+}
+#modal:has(.atlas) {
+  padding: clamp(12px, 3.2vmin, 22px);
+  width: min(94vw, 460px);
+  background: radial-gradient(ellipse at 30% 0, #553046, #2c1726 76%);
+  overflow-wrap: anywhere;
+}
+#modal:has(.atlas) h2 {
+  margin-bottom: 5px;
+}
+.atlas p {
+  margin: 6px 0;
+  line-height: 1.3;
+}
+.atlas-summary {
+  font-size: 14px;
+  color: #ffe4a3;
+}
+.atlas h3 {
+  font-size: 15px;
+  margin: 12px 0 6px;
+}
+.atlas-filters,
+.atlas-nav,
+.atlas-actions {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  justify-content: center;
+}
+.atlas button {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 15px;
+  padding: 6px;
+  margin: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.atlas-filters button {
+  background: #291a2e;
+  color: #e6cdd6;
+}
+.atlas-filters [aria-pressed='true'] {
+  border-color: #ffce75;
+  box-shadow: inset 0 -3px #ffd17d;
+  background: #53302e;
+  color: #fff0b7;
+}
+.atlas-card,
+.atlas-empty {
+  background: radial-gradient(ellipse at 47% 50%, #40346a, #1d1730 76%);
+  border: 1px solid #826580;
+  border-radius: 12px;
+  padding: 12px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.atlas-nav {
+  align-items: center;
+}
+.atlas-nav div {
+  min-width: 0;
+  flex: 1;
+}
+.atlas-nav h3 {
+  margin: 0;
+  font:
+    20px/1.2 Title,
+    sans-serif;
+  color: #ffe5ad;
+}
+.atlas-nav span {
+  color: #b9f4ff;
+}
+.atlas-nav button {
+  width: 44px;
+  flex: none;
+  background: #32294a;
+  border-color: #846b91;
+  font:
+    27px/1 Body,
+    sans-serif;
+}
+.atlas .atlas-goal {
+  text-align: left;
+  border-top: 1px solid #886486;
+  margin: 8px 0 0;
+  padding-top: 9px;
+  line-height: 1.4;
+  font-size: 15px;
+}
+.constellation {
+  width: 100%;
+  max-height: 86px;
+  display: block;
+  margin: 4px auto;
+}
+.constellation path {
+  stroke-linejoin: round;
+  stroke: #c89886;
+  stroke-width: 1.5px;
+  fill: #2f1e3a;
+}
+.constellation .thread {
+  fill: none;
+  stroke: #dbb2a1;
+  stroke-width: 1.2;
+  stroke-dasharray: 1;
+  animation: trace-arc 420ms ease-out;
+}
+.constellation .lit {
+  stroke: #fff5b0;
+  fill: #ffc247;
+  filter: drop-shadow(0 0 3px #fa983f);
+  animation: star-in 350ms var(--delay) cubic-bezier(0.27, 0.79, 0.42, 1.3) backwards;
+}
+@keyframes trace-arc {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes star-in {
+  from {
+    opacity: 0.25;
+    transform: scale(0.64) rotate(-23deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+@media (max-width: 360px), (max-height: 450px) {
+  #modal:has(.atlas) h2 {
+    font-size: 21px;
+  }
+  .atlas h3 {
+    margin-top: 4px;
+  }
+  .atlas button:not(.atlas-nav button) {
+    font-size: 14px;
+  }
+  .atlas-card {
+    padding: 8px;
+    margin: 8px 0;
+  }
+  .atlas .atlas-goal {
+    font-size: 14px;
   }
 }

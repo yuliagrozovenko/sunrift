@@ -1,12 +1,14 @@
 import './style.css'
 import { $, session, label } from './session.js'
-import { chapter, clamp } from './campaign.js'
-import { chapters, arena, step } from './game.js'
+import { chapters, chapter, clamp } from './campaign.js'
+import { activeShrine, arena, step } from './game.js'
+import { kitStatus, ROUTE } from './sortie.js'
 import { scene } from './scene.js'
+import { BOONS, fieldGuide } from './field-guide.js'
+import { soundScene } from './sound.js'
 const options = {
   title: 'Солнечный разлом',
   map: 'Выбор арены',
-  chapters,
   next: 'Следующая арена',
   final: 'Разлом запечатан',
   success: 'Арена зачищена',
@@ -16,7 +18,14 @@ const options = {
   skinLabel: 'Цвет луча',
   skins: ['Лазурит', 'Рубин', 'Аметист', 'Нефрит', 'Сердце солнца'],
   colors: ['#18dcff', '#ff135a', '#bf56ff', '#14ffac', '#ffb900'],
-  help: '<p>Переживите все волны. Стражи отмечены на радаре красным, бонусы зелёным. Двигайтесь, чтобы избегать красных сфер. На аренах с бурей покиньте красный круг за две секунды.</p><p>Ходьба на WASD или ↑ ↓. Поворот мышью или ← →. Удерживайте левую кнопку или пробел для атаки. Если захват мыши недоступен, ведите мышью с зажатой кнопкой.</p><p>На телефоне слева джойстик. Ведите пальцем по арене для обзора. Кристалл атакует сам, когда цель в прицеле.</p><p>Shift или «Рывок» на мгновение защищает от урона. Клавиша Q или ✷ отбрасывает врагов и гасит сферы. Крест лечит, ромб даёт усиление на 6 секунд. Сохраните 65 здоровья и действуйте быстро для дополнительных звёзд.</p>',
+  help: `<p>В «Выборе арены» откройте «Звёздный атлас», чтобы найти пройденные арены без трёх звёзд или знака солнца и увидеть точные условия для повтора.</p><p>Откройте «Журнал арены» в паузе, клавишей J или касанием подписи под радаром. Там показаны эффект святилища, собранные печати и советы против видимых угроз.</p>
+    <p>Золотой круг на радаре отмечает святилище. Под радаром виден его бонус: лечение, импульс или усиление. Задержитесь в круге на 0,61 с, пока не закончилась волна. Если выйти, заряд постепенно спадёт. Соберите нужное число печатей и завершите арену, чтобы получить знак солнца и 20 осколков.</p>
+    <p>Между волнами голубой пунктир на радаре показывает следующее святилище. Можно заранее занять место, но заряд пойдёт только в золотом круге.</p>
+    <p>Переживите все волны. Стражи отмечены на радаре красным, бонусы зелёным. Двигайтесь, чтобы избегать красных сфер. На аренах с бурей покиньте красный круг за две секунды.</p>
+    <p>С 161-й арены встречаются новые отряды. Стреляйте по щиту, пока он не расколется, или снимите его импульсом. Когда копейщик чертит дорожку, уйдите вбок. Прядильщик выпускает пару снарядов. На аренах с огнём покиньте подсвеченную полосу или круг.</p>
+    <p>Ходьба на WASD или ↑ ↓. Поворот мышью или ← →. Удерживайте левую кнопку или пробел для атаки. Если захват мыши недоступен, ведите мышью с зажатой кнопкой.</p>
+    <p>На телефоне слева джойстик. Ведите пальцем по арене для обзора. Кристалл атакует сам, когда цель в прицеле.</p>
+    <p>Shift или «Рывок» на мгновение защищает от урона. Клавиша Q или ✷ отбрасывает врагов и гасит сферы. Крест лечит, ромб даёт усиление на 6 секунд. Сохраните 65 здоровья и действуйте быстро для дополнительных звёзд.</p>`,
 }
 const touch = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 0
 $('game').classList.toggle('touch', touch)
@@ -39,24 +48,36 @@ let state,
   dash = false,
   last = 0,
   bank = 0,
+  waveBegan = 0,
   noteEnd = 0
 const keys = new Set()
-function load(level) {
-  state = arena(level)
+function load(level, kit = null) {
+  state = arena(level, kit)
   ready = true
-  bank = noteEnd = 0
+  bank = noteEnd = waveBegan = 0
+  display('')
+}
+function suspend() {
+  // Удерживаем и состояние генератора внутри arena(), и неполный такт симуляции.
+  const paused = [state, ready, bank, noteEnd, waveBegan]
+  const note = $('note').textContent
+  return () => {
+    ;[state, ready, bank, noteEnd, waveBegan] = paused
+    display(note)
+  }
+}
+function display(note) {
   renderer.reset(state)
-  $('zone').textContent = chapters[chapter(level)]
-  $('stage').textContent = 'Арена ' + String(level).padStart(2, '0') + (state.storm ? ' · Буря' : '')
+  $('zone').textContent = chapters[chapter(state.level)].name + (state.storm ? ' · Буря' : '')
   $('controls').textContent = touch
     ? 'Джойстик слева · Обзор пальцем · Автоатака'
     : 'WASD — движение  ·  Мышь — обзор и атака  ·  Q — импульс'
-  $('hud').hidden = true
-  $('splash').hidden = false
+  $('hud').hidden = ready
+  $('splash').hidden = !ready
   $('go').disabled = false
-  $('note').textContent = ''
+  $('note').textContent = note
   update()
-  renderer.draw(state, app.skin, 0, true)
+  renderer.draw(state, app.skin, state.elapsed, ready, app.effect)
 }
 function lock() {
   if (!touch && canvas.requestPointerLock && !document.pointerLockElement) {
@@ -72,10 +93,18 @@ function start() {
   $('splash').hidden = true
   app.start()
   lock()
-  app.beep(53, 0.33, 'triangle', 0.11)
+  app.cue('start')
 }
 function focus(on) {
-  if (on) return
+  if (on) {
+    // Закрытие диалога восстанавливает фокус на кнопке «Пауза»; пробел нужен для боя.
+    if (
+      document.activeElement === $('menu') ||
+      (state.relics && document.activeElement instanceof HTMLButtonElement)
+    )
+      document.activeElement.blur()
+    return
+  }
   keys.clear()
   drag = move = null
   fire = pulse = dash = false
@@ -83,6 +112,8 @@ function focus(on) {
   if (document.pointerLockElement === canvas) document.exitPointerLock()
 }
 $('go').onclick = start
+const boonButton = $('boon')
+boonButton.onclick = app.guide
 document.addEventListener('pointerlockchange', () => {
   const was = locked
   locked = document.pointerLockElement === canvas
@@ -90,7 +121,15 @@ document.addEventListener('pointerlockchange', () => {
 })
 addEventListener('keydown', (e) => {
   if (e.repeat || $('modal').open) return
-  if (ready && ['Space', 'Enter'].includes(e.code)) {
+  const activate = e.code === 'Space' || e.code === 'Enter'
+  // Клавиши на кнопках активируют саму кнопку, а не атаку или старт арены.
+  if (
+    activate &&
+    e.target instanceof Element &&
+    e.target.closest('button, a[href], input, select, textarea, summary, [contenteditable="true"]')
+  )
+    return
+  if (ready && activate) {
     e.preventDefault()
     start()
     return
@@ -160,28 +199,21 @@ $('dash').onclick = () => (dash = true)
 $('pulse').onclick = () => (pulse = true)
 function emit(kind, e) {
   renderer.emit(state, kind, e)
-  const tones = {
-    dash: 66,
-    storm: 54,
-    hurt: 36,
-    burst: 64,
-    light: 84,
-    pulse: 44,
-    heal: 79,
-    power: 77,
-    wave: 49,
-    orb: 45,
-    next: 69,
+  if (kind === 'wave') waveBegan = state.elapsed
+  if (kind === 'chain' || kind === 'block') {
+    app.cue(kind === 'block' ? 'ward' : 'power')
+    // Не затираем подсказку бури, даже если сработал набор.
+    if (!state.mark) {
+      $('note').textContent = kind === 'block' ? 'Удар отражён' : 'Цепь · ' + (e.side.length + 1)
+      noteEnd = state.elapsed + 0.8
+    }
+    return
   }
-  app.beep(
-    tones[kind],
-    kind === 'light' ? 0.075 : 0.28,
-    kind === 'hurt' ? 'sawtooth' : 'triangle',
-    kind === 'light' ? 0.028 : 0.076
-  )
+  app.cue(kind === 'seal' ? 'seal' + state.shrine.boon : kind)
   const text = {
+    seal: ['Печать · Лечение', 'Печать · Импульс готов', 'Печать · Усиление'][state.shrine.boon],
     storm: 'Выйдите из круга',
-    next: 'Новая волна',
+    hazard: e?.kind === 'halo' ? 'Покиньте кольцо' : 'Покиньте огонь',
     heal: 'Лечение',
     power: 'Сила солнца',
     pulse: 'Импульс',
@@ -191,42 +223,91 @@ function emit(kind, e) {
     noteEnd = state.elapsed + 1
   }
 }
-const ctx = $('radar').getContext('2d')
-function radar(s) {
+const radarCanvas = $('radar')
+const ctx = radarCanvas.getContext('2d')
+function radarDot(context, x, y, r, color) {
+  context.fillStyle = color
+  context.beginPath()
+  context.arc(x, y, r, 0, Math.PI * 2)
+  context.fill()
+}
+// Диск, контур и сектор одинаковы при любом повороте: они уже повёрнуты к игроку.
+const backdrop = document.createElement('canvas')
+backdrop.width = radarCanvas.width
+backdrop.height = radarCanvas.height
+const trim = backdrop.getContext('2d')
+trim.setTransform(2, 0, 0, 2, 114, 114)
+radarDot(trim, 0, 0, 55, '#1c1029b5')
+trim.strokeStyle = '#ffefb9a1'
+trim.lineWidth = 1.5
+trim.stroke()
+trim.fillStyle = '#ffec9933'
+trim.beginPath()
+trim.moveTo(-34, -37)
+trim.lineTo(0, 0)
+trim.lineTo(34, -37)
+trim.fill()
+
+function radar(s, glyph) {
   const h = s.hero
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, radarCanvas.width, radarCanvas.height)
+  ctx.drawImage(backdrop, 0, 0)
   ctx.setTransform(2, 0, 0, 2, 114, 114)
-  ctx.clearRect(-57, -57, 114, 114)
-  function dot(x, y, r, color) {
-    ctx.fillStyle = color
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, Math.PI * 2)
-    ctx.fill()
-  }
-  dot(0, 0, 55, '#1c1029b5')
-  ctx.strokeStyle = '#ffefb9a1'
-  ctx.lineWidth = 1.5
-  ctx.stroke()
-  ctx.fillStyle = '#ffec9933'
-  ctx.beginPath()
-  ctx.moveTo(-34, -37)
-  ctx.lineTo(0, 0)
-  ctx.lineTo(34, -37)
-  ctx.fill()
   const c = Math.cos(h.yaw),
     b = Math.sin(h.yaw)
+  // Метки опасности стоят в тех же координатах, что и круги на земле.
+  if (s.hazard) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(0, 0, 52, 0, Math.PI * 2)
+    ctx.clip()
+    ctx.strokeStyle = '#ffac98'
+    ctx.lineWidth = 1.6
+    for (const mark of s.hazard.marks) {
+      const x = mark.x - h.x,
+        z = mark.z - h.z
+      for (const r of [mark.inner, mark.outer])
+        if (r) {
+          ctx.beginPath()
+          ctx.arc((x * c + z * b) * 2.4, (-x * b + z * c) * 2.4, r * 2.4, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+    }
+    ctx.restore()
+  }
   for (const group of [s.enemies, s.gifts])
     for (const p of group) {
       const x = p.x - h.x,
         z = p.z - h.z,
         v = Math.min(2.4, 49 / Math.hypot(x, z))
-      dot(
+      radarDot(
+        ctx,
         (x * c + z * b) * v,
         (-x * b + z * c) * v,
         p.type === 'titan' ? 6 : 3.4,
         p.hp ? '#ff604c' : '#53ffb0'
       )
     }
-  dot(0, 0, 4, '#ffec73')
+  if (glyph) {
+    const dx = glyph.x - h.x,
+      dz = glyph.z - h.z,
+      v = Math.min(2.4, 48 / Math.hypot(dx, dz))
+    ctx.beginPath()
+    ctx.arc((dx * c + dz * b) * v, (-dx * b + dz * c) * v, 6, 0, Math.PI * 2)
+    ctx.lineWidth = 2
+    ctx.strokeStyle = s.nextShrine ? '#64efff' : '#ffce48'
+    if (s.nextShrine) ctx.setLineDash([1.5 * Math.PI])
+    ctx.stroke()
+    if (s.nextShrine) ctx.setLineDash([])
+    if (glyph.charge > 0) {
+      ctx.beginPath()
+      ctx.arc(0, 0, 53, -Math.PI / 2, Math.PI * (2 * glyph.charge - 0.5))
+      ctx.lineWidth = 4
+      ctx.stroke()
+    }
+  }
+  radarDot(ctx, 0, 0, 4, '#ffec73')
 }
 function update() {
   const s = state
@@ -238,6 +319,15 @@ function update() {
   }
   label('dash', s.dash ? 'Рывок · ' + Math.ceil(s.dash) + ' с' : touch ? 'Рывок' : 'Shift · Рывок')
   $('dash').classList.toggle('charging', !!s.dash)
+  if (s.relics) {
+    label('zone', kitStatus(s.relics) + (s.storm ? ' · Буря' : ''))
+    label('stage', 'Вылазка ' + (ROUTE.indexOf(s.level) + 1) + '/' + ROUTE.length + ' · №' + s.level)
+  } else {
+    label(
+      'stage',
+      'Арена ' + String(s.level).padStart(2, '0') + ' · ◆ ' + Math.min(s.seals, s.sealGoal) + '/' + s.sealGoal
+    )
+  }
   label('wave', 'Волна ' + s.wave + ' / ' + s.waves)
   label('left', 'Врагов ' + s.enemies.length)
   label('hp', s.hp)
@@ -246,8 +336,21 @@ function update() {
   label('cd', s.pulse ? Math.ceil(s.pulse) + ' с' : touch ? 'Импульс' : 'Q · Импульс')
   $('aim').classList.toggle('hit', s.hit > 0)
   $('vignette').style.boxShadow = s.hurt ? 'inset 0 0 14vmin 7vmin rgba(219,18,42,' + s.hurt * 1.6 + ')' : ''
-  if (s.elapsed > noteEnd) $('note').textContent = ''
-  radar(s)
+  const glyph = s.nextShrine ?? activeShrine(s)
+  boonButton.classList.toggle('preview', !!s.nextShrine)
+  boonButton.classList.toggle('guide-only', !glyph)
+  const boon = glyph ? BOONS[glyph.boon].title : ''
+  const chip = boon || 'Журнал'
+  if (boonButton.textContent !== chip) {
+    label('boon', chip)
+    boonButton.setAttribute('aria-label', (boon ? boon + '. ' : '') + 'Открыть журнал арены')
+  }
+  if (s.elapsed > noteEnd) {
+    if (s.nextShrine) label('note', 'Волна через ' + Math.ceil(s.wait) + ' с')
+    else label('note', glyph?.charge ? 'Печать · ' + Math.floor(glyph.charge * 100) + '%' : '')
+  }
+  radar(s, glyph)
+  if (!s.result) app.score(soundScene(s.wait, !!boss, s.elapsed - waveBegan))
 }
 function axis(a, b) {
   return Number(keys.has(a)) - Number(keys.has(b))
@@ -274,13 +377,25 @@ function frame(now) {
       input.pulse = input.dash = false
     }
     update()
-    if (state.result) app.finish(state.result.stars, state.result.text)
+    if (state.result)
+      app.finish(
+        state.result.stars,
+        state.result.text + ' · Печати: ' + state.seals + ' · Цель: ' + state.sealGoal,
+        state.seals >= state.sealGoal
+      )
   }
   if (!document.hidden && (app.active || (ready && !$('modal').open && now - lastDraw > 50))) {
-    renderer.draw(state, app.skin, ready ? now * 0.001 : state.elapsed, ready)
+    renderer.draw(state, app.skin, ready ? now * 0.001 : state.elapsed, ready, app.effect)
     lastDraw = now
   }
   requestAnimationFrame(frame)
 }
-app.attach({ load, focus })
+app.attach({
+  load,
+  focus,
+  suspend,
+  start,
+  stageStats: () => ({ hp: state.hp, seconds: Math.ceil(state.elapsed), tally: state.relics.tally }),
+  brief: () => fieldGuide(state),
+})
 requestAnimationFrame(frame)

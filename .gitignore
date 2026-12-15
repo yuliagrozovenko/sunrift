@@ -7,3 +7,6 @@ release/screens/
 *.db*
 *.sqlite*
 playwright-report/
+
+# Видео хранится отдельно в комплекте публикации.
+promo/gameplay.mp4

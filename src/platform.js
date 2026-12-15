@@ -1,7 +1,35 @@
+import { connectYandexStore } from './market.js'
 import { fresh, readSave } from './campaign.js'
 import { PRODUCT } from './product.js'
 export { PRODUCT }
 const key = 'sunrift_v1'
+// Старый клиент записывает только sunrift_v1. Новая версия читает его для
+// переноса, а все свои записи держит отдельно, даже при повторе ранней арены.
+const journeyKey = key + '_x'
+function loadJourney(value) {
+  const state = readSave(value)
+  if (!state) throw Error('Unrecognized campaign snapshot')
+  return state
+}
+function retainsProgress(remote, local) {
+  if (!local) return true
+  const medals = new Set(remote.medals)
+  let sameRun = local.run == null
+  if (!sameRun) {
+    try {
+      sameRun = JSON.stringify(local.run) === JSON.stringify(remote.run)
+    } catch {}
+  }
+  // Текущую арену можно выбирать заново. Защищаем сами достижения, покупки
+  // за игровые осколки и непрозрачный черновик партии, а не положение в меню.
+  return (
+    remote.updated >= local.updated &&
+    local.stars.every((stars, i) => remote.stars[i] >= stars) &&
+    (local.medals ?? []).every((n) => medals.has(n)) &&
+    local.owned.every((n) => remote.owned.includes(n)) &&
+    sameRun
+  )
+}
 function limit(promise, ms = 3500) {
   let timer
   return Promise.race([
@@ -17,10 +45,17 @@ function basic() {
 }
 
 export async function yandex(window, paid, pause) {
+  // В варианте с рекламой исключаем обработчики покупок ещё при сборке, включая повторный вход.
+  const storeEnabled = import.meta.env?.MODE !== 'yandex-ads' && paid
   const sdk = await limit(window.YaGames.init())
+  // Выбираем только заявленные переводы до загрузки профиля и первой арены.
+  const locales = [{ lang: 'ru', service: 'Яндекс Игры' }]
+  const requested = sdk.environment?.i18n?.lang
+  const locale = locales.find((row) => row.lang === requested) ?? locales[0]
+  if (window.document) window.document.documentElement.lang = locale.lang
   const platform = basic()
   platform.identity = 'ya'
-  platform.service = 'Яндекс Игры'
+  platform.service = locale.service
   sdk.on?.('game_api_pause', () => pause('sdk', true))
   sdk.on?.('game_api_resume', () => pause('sdk', false))
   platform.ready = () => sdk.features?.LoadingAPI?.ready()
@@ -44,8 +79,10 @@ export async function yandex(window, paid, pause) {
         })
       })
   }
+  let player
   async function cloud() {
-    const player = await limit(sdk.getPlayer())
+    const current = await limit(sdk.getPlayer())
+    player = current
     platform.identity = 'ya_' + (player.getUniqueID?.() || 'guest')
     platform.authorized = player.isAuthorized?.() === true
     if (platform.authorized) platform.name = player.getName?.() || ''
@@ -54,46 +91,83 @@ export async function yandex(window, paid, pause) {
         await sdk.auth.openAuthDialog()
         platform.remote = null
         platform.write = null
+        platform.progressUnavailable = false
+        platform.journeyLoaded = false
         platform.product = null
+        platform.offers = {}
+        platform.premium = platform.golden = platform.effect = false
+        platform.reserve = 0
+        platform.withdraw = platform.restore = platform.buy = null
+        platform.conflict = platform.pending = false
+        player = null
         platform.premium = false
-        await Promise.allSettled([cloud(), ...(paid ? [store()] : [])])
+        await cloud().catch(() => {
+          player = null
+          platform.authorized = false
+          platform.progressUnavailable = true
+          platform.identity += '_offline'
+        })
+        if (storeEnabled) await store().catch(() => {})
         return platform.authorized
       }
     } else platform.login = null
-    const data = await limit(player.getData([key]))
-    platform.remote = readSave(data[key])
-    platform.write = (state) => player.setData({ [key]: state }, true)
+    const data = await limit(player.getData([key, journeyKey]))
+    const present = Object.hasOwn(data, journeyKey)
+    platform.remote = present ? loadJourney(data[journeyKey]) : readSave(data[key])
+    platform.journeyLoaded = present
+    platform.write = (state) => current.setData({ [journeyKey]: state }, true)
   }
   async function store() {
     const payments = await limit(sdk.getPayments({ signed: false }))
-    const purchases = await limit(payments.getPurchases())
-    platform.premium = purchases.some((p) => p.productID === PRODUCT)
-    if (platform.premium) return
-    const catalog = await limit(payments.getCatalog())
-    platform.product = catalog.find((p) => p.id === PRODUCT) || null
-    if (platform.product)
-      platform.buy = async () => {
-        const result = await payments.purchase({ id: PRODUCT })
-        if (result?.productID !== PRODUCT) return false
-        platform.premium = true
-        return true
-      }
+    await connectYandexStore(platform, payments, player, journeyKey, limit, key)
   }
-  await Promise.allSettled([cloud(), ...(paid ? [store()] : [])])
+  await cloud().catch(() => {
+    player = null
+    platform.authorized = false
+    platform.progressUnavailable = true
+    platform.identity += '_offline'
+  })
+  if (storeEnabled) await store().catch(() => {})
   return platform
 }
 
 export async function vk(bridge, query, pause) {
   const platform = basic()
-  await limit(bridge.send('VKWebAppInit'))
+  const edges = ['top', 'right', 'bottom', 'left']
+  function onEvent({ detail }) {
+    const { type, data } = detail
+    if ((type === 'VKWebAppUpdateConfig' || type === 'VKWebAppUpdateInsets') && data?.insets) {
+      const root = document.documentElement
+      for (const k of edges) {
+        const n = data.insets[k]
+        if (Number.isFinite(n) && n >= 0 && n <= 160) root.style.setProperty('--inset-' + k, n + 'px')
+      }
+      root.toggleAttribute(
+        'data-vk-insets',
+        edges.some((k) => parseFloat(root.style.getPropertyValue('--inset-' + k)) > 0)
+      )
+    }
+    if (type === 'VKWebAppViewHide') pause('sdk', true)
+    if (type === 'VKWebAppViewRestore') pause('sdk', false)
+  }
+  // Первый размер панелей может прийти раньше ответа на Init.
+  bridge.subscribe(onEvent)
+  try {
+    await limit(bridge.send('VKWebAppInit'))
+  } catch (error) {
+    bridge.unsubscribe?.(onEvent)
+    pause('sdk', false)
+    throw error
+  }
   let launch = {}
-  if (!query.get('vk_user_id')) {
+  if (!query.get('vk_user_id') || (!query.get('sign') && import.meta.env?.MODE === 'vk-paid')) {
     try {
       launch = await limit(bridge.send('VKWebAppGetLaunchParams'), 1500)
     } catch {
       /* older clients */
     }
   }
+  if (launch.sign && !query.get('sign')) query = new URLSearchParams(launch)
   const client = query.get('vk_client') || launch.vk_client || 'vk'
   const uid = String(query.get('vk_user_id') || launch.vk_user_id || '')
   const ok =
@@ -110,36 +184,60 @@ export async function vk(bridge, query, pause) {
     platform.authorized = true
     return true
   }
-  bridge.subscribe(({ detail }) => {
-    if (detail.type === 'VKWebAppViewHide') pause('sdk', true)
-    if (detail.type === 'VKWebAppViewRestore') pause('sdk', false)
-  })
   async function cloud() {
-    const { keys } = await limit(bridge.send('VKWebAppStorageGet', { keys: [key] }))
-    platform.remote = readSave(keys.find((k) => k.key === key)?.value)
-    platform.write = (state) => bridge.send('VKWebAppStorageSet', { key, value: JSON.stringify(state) })
+    const { keys } = await limit(bridge.send('VKWebAppStorageGet', { keys: [key, journeyKey] }))
+    const journey = keys.find((k) => k.key === journeyKey)
+    // В VK пустая строка означает ключ, которому ещё не присвоили значение.
+    const present = !!journey && journey.value !== ''
+    platform.remote = present ? loadJourney(journey.value) : readSave(keys.find((k) => k.key === key)?.value)
+    platform.journeyLoaded = present
+    platform.write = (state) =>
+      bridge.send('VKWebAppStorageSet', {
+        key: journeyKey,
+        value: JSON.stringify(state),
+      })
   }
   async function ads() {
     const args = { ad_format: 'reward' }
     if (!(await limit(bridge.send('VKWebAppCheckNativeAds', args)))?.result) return
     platform.ad = async () => (await bridge.send('VKWebAppShowNativeAds', args))?.result === true
   }
-  const tasks = [cloud(), ads()]
-  if (!ok && import.meta.env?.MODE === 'vk-paid') {
-    const { connectOrders } = await import('./vk-store.js')
-    tasks.push(limit(connectOrders(platform, bridge, query, PRODUCT), 5000))
+  await Promise.allSettled([cloud().catch(() => (platform.progressUnavailable = true)), ads()])
+  if (import.meta.env?.MODE === 'vk-paid' && query.has('sign')) {
+    const { host } = await import('./host.js')
+    // A failed signed session must not overwrite the platform or another environment.
+    platform.write = null
+    try {
+      await host(platform, bridge, query, readSave)
+      platform.progressUnavailable = false
+    } catch {
+      platform.identity += '_offline'
+      platform.remote = null
+    }
   }
-  await Promise.allSettled(tasks)
   return platform
 }
 
 export async function connect(pause) {
+  if (import.meta.env.MODE === 'site' && window.top === window.self) {
+    const p = basic()
+    const { host } = await import('./host.js')
+    try {
+      await host(p, null, null, readSave)
+    } catch {
+      p.service = 'Сайт · нет связи'
+    }
+    return p
+  }
   try {
-    if (['yandex', 'yandex-ads'].includes(import.meta.env.MODE)) {
+    if (import.meta.env.MODE === 'yandex' || import.meta.env.MODE === 'yandex-ads') {
       return await yandex(window, import.meta.env.MODE === 'yandex', pause)
     }
-    if (['vk', 'vk-paid'].includes(import.meta.env.MODE)) {
-      const { default: bridge } = await import('@vkontakte/vk-bridge')
+    if (import.meta.env.MODE === 'vk' || import.meta.env.MODE === 'vk-paid') {
+      const [{ default: bridge }] = await Promise.all([
+        import('@vkontakte/vk-bridge'),
+        import('./vk-insets.css'),
+      ])
       return await vk(bridge, new URLSearchParams(location.search), pause)
     }
   } catch (e) {
@@ -151,30 +249,108 @@ export async function connect(pause) {
 // Writes are serialized. While one is in flight, only retain the latest state.
 export function storage(platform) {
   const localKey = key + ':' + platform.identity
+  const journey = localKey + ':expedition'
   let local = null
+  let blockedLocal = false
+  let hasJourney = false
+  let reread = false
+  let awaitingSync = false
+  const flag = localKey + ':reread'
+  platform.reread = () => {
+    awaitingSync = true
+    platform.conflict = true
+    try {
+      localStorage.setItem(flag, '1')
+    } catch {}
+  }
   try {
-    local = readSave(localStorage.getItem(localKey))
+    const raw = localStorage.getItem(journey)
+    hasJourney = raw !== null
+    if (hasJourney) {
+      local = readSave(raw)
+      blockedLocal = !local && !platform.journeyLoaded && !(platform.server && platform.remote)
+    } else local = readSave(localStorage.getItem(localKey))
+    reread = !!localStorage.getItem(flag)
   } catch {
     /* private browsing */
   }
-  const state =
-    local && (!platform.remote || local.updated >= platform.remote.updated)
-      ? local
-      : platform.remote || fresh()
-  const write = platform.write
+  const remote = readSave(platform.remote)
+  // Подписанный запуск может отдать старую запись из VK Bridge, когда
+  // собственный профиль сервера пуст (ревизия 0). Она не подтверждает перевод.
+  const confirmedSlot = platform.server
+    ? Number.isSafeInteger(platform.revision) && platform.revision > 0
+    : platform.journeyLoaded
+  const recover = !!(
+    reread &&
+    platform.write &&
+    !platform.progressUnavailable &&
+    confirmedSlot &&
+    remote &&
+    (!hasJourney || local) &&
+    retainsProgress(remote, local)
+  )
+  awaitingSync = reread && !recover
+  if (awaitingSync) platform.conflict = true
+  // Не сравниваем свежую запись старого клиента с уже перенесённой кампанией.
+  const preferred = hasJourney && !platform.journeyLoaded && !platform.server ? null : remote
+  const currentLocal = platform.journeyLoaded && !hasJourney && !platform.server ? null : local
+  let state =
+    currentLocal && (!preferred || currentLocal.updated >= preferred.updated)
+      ? currentLocal
+      : preferred
+        ? structuredClone(preferred)
+        : fresh()
+  if (platform.server && remote) {
+    // Retain a newer offline snapshot only if its base revision still matches.
+    if (!local || platform.revision !== local.serverRevision) state = structuredClone(remote)
+  }
+  if (recover) state = structuredClone(remote)
+  if (awaitingSync && local) state = local
+  const write = blockedLocal ? null : platform.write
+  let inFlight = Promise.resolve()
+  const cache = () => {
+    if (blockedLocal || awaitingSync) return false
+    try {
+      localStorage.setItem(
+        journey,
+        JSON.stringify(platform.server ? { ...state, serverRevision: platform.revision } : state)
+      )
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (recover) {
+    // Снимаем флаг только после записи целостной замены. Второй, старый
+    // слот никогда не удаляем: он принадлежит прежней версии игры.
+    let restored = false
+    if (cache()) {
+      try {
+        localStorage.removeItem(flag)
+        restored = true
+      } catch {}
+    }
+    if (!restored) {
+      awaitingSync = true
+      platform.conflict = true
+      if (local) state = local
+    }
+  }
   let timer,
     pending,
     writing = false,
     retries = 0,
     disposed = false
   async function flush() {
-    if (disposed || writing || !pending) return
+    if (disposed || writing || !pending || platform.conflict || platform.uncertain) return
     writing = true
     clearTimeout(timer)
     const next = pending
     pending = null
     try {
-      await write(next)
+      inFlight = Promise.resolve(write(next))
+      await inFlight
+      if (platform.server && !disposed) cache()
       retries = 0
     } catch {
       // A newer snapshot supersedes this one. Stop retrying an offline service after two retries.
@@ -192,18 +368,25 @@ export function storage(platform) {
     timer = setTimeout(flush, 1700 * 2 ** retries)
   }
   function persist(immediate = false) {
-    if (disposed) return
+    if (disposed || platform.conflict || platform.uncertain) return
     state.updated = Math.max(state.updated + 1, Date.now())
-    try {
-      localStorage.setItem(localKey, JSON.stringify(state))
-    } catch {
-      /* remote may work */
-    }
-    if (!write) return
+    cache()
+    if (!write || platform.conflict) return
     pending = structuredClone(state)
     retries = 0
     if (immediate) flush()
     else schedule()
+  }
+  if (platform.withdraw) {
+    platform.transfer = async () => {
+      if (disposed || blockedLocal || platform.conflict) return false
+      await inFlight.catch(() => {})
+      if (pending) await flush()
+      if (disposed || pending || writing || platform.conflict) return false
+      const ok = await platform.withdraw(state)
+      if (ok) cache()
+      return ok
+    }
   }
   window.addEventListener('pagehide', flush)
   const visibility = () => {
@@ -216,5 +399,14 @@ export function storage(platform) {
     window.removeEventListener('pagehide', flush)
     document.removeEventListener('visibilitychange', visibility)
   }
-  return { state, persist, dispose, existing: !!(local || platform.remote) }
+  return {
+    state,
+    persist,
+    dispose,
+    existing: !!(local || remote),
+    blockedLocal,
+    get awaitingSync() {
+      return awaitingSync
+    },
+  }
 }
