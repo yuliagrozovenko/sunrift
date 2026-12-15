@@ -125,3 +125,38 @@ test('a partially charged shrine fades, retires with its wave and is replaced on
   assert.equal(s.seals, 1)
   assert.equal(activeShrine(s), null)
 })
+
+test('all wave breaks preview the correct shrine without giving a head start on its charge', () => {
+  for (let level = 1; level <= LEVELS; ++level) {
+    const s = arena(level)
+    assert.equal(s.nextShrine, null)
+    for (let wave = 1; wave < s.waves; ++wave) {
+      s.enemies.length = 0
+      step(s, {}, 1 / 90)
+      const preview = s.nextShrine
+      assert.equal(s.wait, 2)
+      assert.equal(activeShrine(s), null)
+      assert.notEqual(preview, s.shrine)
+      assert.equal(preview.boon, (level + wave + 1) % 3)
+      assert.ok(Math.hypot(preview.x, preview.z) + 2.65 < s.limit)
+      const start = { ...preview }
+      s.hero.x = preview.x
+      s.hero.z = preview.z
+      for (let n = 0; n < 179; ++n) step(s, {}, 1 / 90)
+      assert.equal(s.wave, wave)
+      assert.equal(activeShrine(s), null)
+      assert.deepEqual(s.nextShrine, start)
+      for (let n = 0; n < 3 && s.wait; ++n) step(s, {}, 1 / 90)
+      assert.equal(s.wave, wave + 1)
+      assert.equal(s.nextShrine, null)
+      assert.deepEqual(activeShrine(s), start)
+      assert.equal(s.seals, wave - 1)
+      for (let n = 0; n < 55; ++n) step(s, {}, 1 / 90)
+      assert.equal(s.seals, wave)
+    }
+    s.enemies.length = 0
+    step(s, {}, 1 / 90)
+    assert.ok(s.result.stars)
+    assert.equal(s.nextShrine, null)
+  }
+})

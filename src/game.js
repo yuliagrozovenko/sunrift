@@ -12,6 +12,7 @@ export const chapters = [
   'Око вечности',
 ]
 const tau = 2 * Math.PI
+export const WAVE_BREAK = 2
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 export function arena(level) {
   const rank = (level - 1) / (LEVELS - 1),
@@ -44,6 +45,7 @@ export function arena(level) {
     seals: 0,
     sealGoal: 1 + Number(level > 36) + Number(level > 108),
     shrine: null,
+    nextShrine: null,
     gifts: [],
     orbs: [],
     result: null,
@@ -51,19 +53,23 @@ export function arena(level) {
   spawn(s)
   return s
 }
-function spawn(s) {
-  s.wave++
+function shrineAt(level, wave) {
   // The sanctuary has its own sequence, independent from the enemy generator.
-  const orbit = random(2701 + s.level * 41 + s.wave)
-  const phi = s.level < 5 && s.wave === 1 ? 0.06 : (orbit() - 0.5) * Math.PI * 1.65
+  const orbit = random(2701 + level * 41 + wave)
+  const phi = level < 5 && wave === 1 ? 0.06 : (orbit() - 0.5) * Math.PI * 1.65
   const distance = 4 + orbit() * 6
-  s.shrine = {
+  return {
     x: Math.sin(phi) * distance,
     z: Math.cos(phi) * distance,
     charge: 0,
-    boon: (s.level + s.wave) % 3,
+    boon: (level + wave) % 3,
     used: false,
   }
+}
+function spawn(s) {
+  s.wave++
+  s.shrine = s.nextShrine ?? shrineAt(s.level, s.wave)
+  s.nextShrine = null
   const first = s.wave === 1
   const n = 4 + Math.floor(s.rank * 6) + s.wave + (s.level % 3 === 0 ? 1 : 0)
   const boss = s.level % 5 === 0 && s.wave === s.waves
@@ -320,7 +326,9 @@ export function step(s, input, dt, emit = () => {}) {
         text: `${time} с · Побеждено ${s.kills} · Здоровье ${s.hp}`,
       }
     } else if (!s.wait) {
-      s.wait = 2
+      s.wait = WAVE_BREAK
+      // Прогноз существует только в перерыве, заряд начнётся с новой волной.
+      s.nextShrine = shrineAt(s.level, s.wave + 1)
       emit('next')
     } else if ((s.wait -= dt) <= 0) {
       s.wait = 0

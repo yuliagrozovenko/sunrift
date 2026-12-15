@@ -1,7 +1,7 @@
 import { chapter } from './campaign.js'
 import * as T from 'three'
 import { temple, prism, sentinel, gift } from './models.js'
-import { activeShrine, height } from './game.js'
+import { activeShrine, height, WAVE_BREAK } from './game.js'
 import skyURL from './art/sky.webp'
 const tau = 2 * Math.PI
 export async function scene(canvas, colors) {
@@ -46,12 +46,13 @@ export async function scene(canvas, colors) {
     new T.OctahedronGeometry(0.42),
     new T.MeshStandardMaterial({ emissive: 0xdd7402, color: 0xffea5e, flatShading: true })
   )
-  templeRing.add(marker)
+  const facets = new T.Group()
+  templeRing.add(marker, facets)
   for (let i = 0; i < 6; i++) {
     const dot = marker.clone()
     dot.position.set(Math.sin((tau * i) / 6) * 2.12, 0.13, Math.cos((tau * i) / 6) * 2.12)
     dot.scale.set(0.36, 0.7, 0.36)
-    templeRing.add(dot)
+    facets.add(dot)
   }
   world.add(templeRing)
   const motes = new Float32Array(150 * 3)
@@ -241,16 +242,23 @@ export async function scene(canvas, colors) {
       danger.material.opacity = still ? 0.8 : 0.56 + 0.25 * Math.sin(t * 18)
     }
     gate.rotation.z = anim * 0.25
-    const sigil = activeShrine(s)
+    const sigil = s.nextShrine ?? activeShrine(s)
     templeRing.visible = !!sigil
     if (sigil) {
+      // Голубой шестиугольник собирается в золотой круг к началу волны.
+      const preview = !!s.nextShrine
+      const fall = preview && !still ? (s.wait / WAVE_BREAK) ** 2 : 0
       templeRing.position.set(sigil.x, 0.066, sigil.z)
       templeRing.rotation.y = anim * 0.64
+      base.visible = !preview
+      facets.rotation.y = fall * Math.PI
+      facets.position.y = fall * 2.4
       marker.rotation.y = anim * 2.7
-      marker.position.y = 1.35 + Math.sin(anim * 3) * 0.17
-      marker.material.color.set([0x67ff99, 0x9ffff9, 0xff90eb][sigil.boon])
-      inlay.scale.setScalar(1 + sigil.charge * 0.39)
-      bronze.color.set(sigil.charge > 0 ? 0xffffe7 : 0xffbf22)
+      marker.position.y = 1.35 + Math.sin(anim * 3) * 0.17 + fall * 2.4
+      marker.material.emissive.set(preview ? 0x007eaa : 0xdd7402)
+      marker.material.color.set(preview ? 0x9bfaff : [0x67ff99, 0x9ffff9, 0xff90eb][sigil.boon])
+      inlay.scale.setScalar(preview ? 1 + fall * 0.45 : 1 + sigil.charge * 0.39)
+      bronze.color.set(preview ? 0x64efff : sigil.charge > 0 ? 0xffffe7 : 0xffbf22)
     }
     drift.rotation.y = anim * 0.038
     drift.position.y = 0.56 * Math.sin(anim)

@@ -250,6 +250,29 @@ try {
       document.querySelector('#cd').textContent.includes('с') &&
       document.querySelector('#left').textContent !== 'Врагов 5'
   )
+  // На первой арене автоатака завершает волну без движения героя.
+  await page.setViewportSize({ width: 320, height: 320 })
+  const preview = await page.waitForFunction(
+    () => {
+      const boon = document.querySelector('#boon.preview')
+      const note = document.querySelector('#note')
+      if (!boon || !note.textContent.startsWith('Волна через')) return
+      const aim = document.querySelector('#aim')
+      const ring = aim.getBoundingClientRect().top + parseFloat(getComputedStyle(aim, '::before').top)
+      return [
+        boon.textContent,
+        document.querySelector('#left').textContent,
+        note.getBoundingClientRect().bottom < ring,
+      ]
+    },
+    null,
+    { timeout: 45000 }
+  )
+  assert.deepEqual(await preview.jsonValue(), ['Лечение', 'Врагов 0', true])
+  await page.waitForFunction(() => document.querySelector('#wave').textContent === 'Волна 2 / 2')
+  assert.equal(await page.textContent('#boon:not(.preview)'), 'Лечение')
+  assert.doesNotMatch(await page.textContent('#note'), /Волна через/)
+  console.log('Mobile shrine preview and wave transition OK')
   await page.click('#menu')
   await page.click(act('map'))
   assert.equal(await page.locator('.levels button:enabled').count(), 1)
