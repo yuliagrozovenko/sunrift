@@ -2,6 +2,7 @@ import { boutique } from './boutique.js'
 import { connect, storage } from './platform.js'
 import { contract, win, LEVELS, chapters, chapter } from './campaign.js'
 import { guideContent } from './field-guide.js'
+import { createAudio } from './sound.js'
 export const $ = (id) => document.getElementById(id)
 export function label(id, value) {
   const el = $(id)
@@ -14,8 +15,8 @@ export function button(id, text, cls = '') {
 export async function session(options) {
   const modal = $('modal'),
     root = $('game')
-  let audio,
-    store,
+  const audio = createAudio()
+  let store,
     sdk,
     game,
     finished = false,
@@ -43,7 +44,8 @@ export async function session(options) {
     guide: openGuide,
     stages,
     shop,
-    beep,
+    cue: audio.cue,
+    score: audio.frame,
     mute,
     attach(value) {
       game = value
@@ -58,9 +60,8 @@ export async function session(options) {
     const locked = holds.size > 0
     root.inert = locked
     modal.inert = locked
-    if (locked || !api.data.sound || modal.open) audio?.suspend().catch(() => {})
-    else if (audio?.state === 'suspended') audio.resume().catch(() => {})
     const running = !locked && !modal.open && !finished && started
+    audio.sync(running && !document.hidden, api.data)
     if (active === running) return
     active = running
     game.focus?.(running)
@@ -71,25 +72,10 @@ export async function session(options) {
     else holds.delete(k)
     sync()
   }
-  function beep(note = 72, duration = 0.1, wave = 'sine', volume = 0.045, delay = 0) {
-    if (!audio || !api.data.sound || audio.state !== 'running') return
-    const osc = audio.createOscillator(),
-      gain = audio.createGain(),
-      now = audio.currentTime + delay
-    osc.type = wave
-    osc.frequency.value = 440 * 2 ** ((note - 69) / 12)
-    gain.gain.setValueAtTime(0.001, now)
-    gain.gain.linearRampToValueAtTime(volume, now + 0.012)
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
-    osc.connect(gain).connect(audio.destination)
-    osc.start(now)
-    osc.stop(now + duration + 0.01)
-  }
   function mute() {
     api.data.sound = !api.data.sound
     api.save()
     sync()
-    beep()
     game.refresh?.()
   }
   function start() {
@@ -101,6 +87,7 @@ export async function session(options) {
     modal.close()
     finished = false
     started = !!options.immediate
+    audio.reset()
     if (!restore) api.data.run = null
     sync()
     game.load(api.data.level, restore ? api.data.run : null)
@@ -335,6 +322,30 @@ export async function session(options) {
     )
     cabinet.fill()
   }
+  function soundSettings(focus = 'music') {
+    function back() {
+      menu()
+      modal.querySelector('[data-act="mix"]')?.focus()
+    }
+    const toggle = (channel) => {
+      api.data[channel] = api.data[channel] === false
+      api.save()
+      sync()
+      soundSettings(channel)
+    }
+    const setting = (channel, title) =>
+      `<button data-act="${channel}" aria-pressed="${api.data[channel] !== false}">${title} · ${api.data[channel] !== false ? 'вкл.' : 'выкл.'}</button>`
+    show(
+      'Музыка и эффекты',
+      setting('music', 'Музыка') +
+        setting('effects', 'Эффекты') +
+        (api.data.sound ? '' : '<p>Общий звук выключен. Настройки применятся после включения звука.</p>') +
+        button('back', 'Назад', 'primary'),
+      { music: () => toggle('music'), effects: () => toggle('effects'), back },
+      back
+    )
+    modal.querySelector('[data-act="' + focus + '"]')?.focus()
+  }
   function menu(message = '') {
     if (!game || finished || pending) return
     const who = sdk.service
@@ -355,6 +366,7 @@ export async function session(options) {
         button('shop', options.shop) +
         button('help', 'Как играть') +
         button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
+        button('mix', 'Музыка и эффекты') +
         `<p id="who"></p>${auth}<p role="status">${message}</p>`,
       {
         play: resume,
@@ -366,6 +378,7 @@ export async function session(options) {
           mute()
           menu()
         },
+        mix: () => soundSettings(),
         help: () =>
           show(
             'Как играть',
@@ -413,16 +426,17 @@ export async function session(options) {
     if (active && !options.immediate) menu()
   })
   document.addEventListener('contextmenu', (e) => e.preventDefault())
-  function audioUnlock() {
-    if (!store) return
-    try {
-      audio ??= new AudioContext()
-      if (api.data.sound && !holds.size && !modal.open) audio.resume().catch(() => {})
-    } catch {}
+  function audioUnlock(event) {
+    if (event.isTrusted && store) audio.gesture()
   }
   document.addEventListener('pointerdown', audioUnlock, true)
+  document.addEventListener('click', audioUnlock, true)
+  window.addEventListener('pagehide', () => {
+    if (store) audio.sync(false, api.data)
+  })
+  window.addEventListener('pageshow', sync)
   addEventListener('keydown', (e) => {
-    audioUnlock()
+    audioUnlock(e)
     if (modal.open || !game || e.repeat || holds.size) return
     if (e.key === 'Escape' || e.code === 'KeyP') menu()
     if (e.code === 'KeyM') mute()

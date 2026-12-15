@@ -4,6 +4,7 @@ import { chapters, chapter, clamp } from './campaign.js'
 import { activeShrine, arena, step } from './game.js'
 import { scene } from './scene.js'
 import { BOONS, fieldGuide } from './field-guide.js'
+import { soundScene } from './sound.js'
 const options = {
   title: 'Солнечный разлом',
   map: 'Выбор арены',
@@ -46,12 +47,13 @@ let state,
   dash = false,
   last = 0,
   bank = 0,
+  waveBegan = 0,
   noteEnd = 0
 const keys = new Set()
 function load(level) {
   state = arena(level)
   ready = true
-  bank = noteEnd = 0
+  bank = noteEnd = waveBegan = 0
   renderer.reset(state)
   $('zone').textContent = chapters[chapter(level)].name + (state.storm ? ' · Буря' : '')
   $('controls').textContent = touch
@@ -78,7 +80,7 @@ function start() {
   $('splash').hidden = true
   app.start()
   lock()
-  app.beep(53, 0.33, 'triangle', 0.11)
+  app.cue('start')
 }
 function focus(on) {
   if (on) return
@@ -176,29 +178,8 @@ $('dash').onclick = () => (dash = true)
 $('pulse').onclick = () => (pulse = true)
 function emit(kind, e) {
   renderer.emit(state, kind, e)
-  const tones = {
-    seal: 85,
-    dash: 66,
-    storm: 54,
-    hurt: 36,
-    burst: 64,
-    light: 84,
-    pulse: 44,
-    heal: 79,
-    power: 77,
-    wave: 49,
-    orb: 45,
-    next: 69,
-    warn: 59,
-    ward: 93,
-    hazard: 56,
-  }
-  app.beep(
-    tones[kind],
-    kind === 'light' ? 0.075 : 0.28,
-    kind === 'hurt' ? 'sawtooth' : 'triangle',
-    kind === 'light' ? 0.028 : 0.076
-  )
+  if (kind === 'wave') waveBegan = state.elapsed
+  app.cue(kind === 'seal' ? 'seal' + state.shrine.boon : kind)
   const text = {
     seal: ['Печать · Лечение', 'Печать · Импульс готов', 'Печать · Усиление'][state.shrine.boon],
     storm: 'Выйдите из круга',
@@ -212,27 +193,37 @@ function emit(kind, e) {
     noteEnd = state.elapsed + 1
   }
 }
-const ctx = $('radar').getContext('2d')
+const radarCanvas = $('radar')
+const ctx = radarCanvas.getContext('2d')
+function radarDot(context, x, y, r, color) {
+  context.fillStyle = color
+  context.beginPath()
+  context.arc(x, y, r, 0, Math.PI * 2)
+  context.fill()
+}
+// Диск, контур и сектор одинаковы при любом повороте: они уже повёрнуты к игроку.
+const backdrop = document.createElement('canvas')
+backdrop.width = radarCanvas.width
+backdrop.height = radarCanvas.height
+const trim = backdrop.getContext('2d')
+trim.setTransform(2, 0, 0, 2, 114, 114)
+radarDot(trim, 0, 0, 55, '#1c1029b5')
+trim.strokeStyle = '#ffefb9a1'
+trim.lineWidth = 1.5
+trim.stroke()
+trim.fillStyle = '#ffec9933'
+trim.beginPath()
+trim.moveTo(-34, -37)
+trim.lineTo(0, 0)
+trim.lineTo(34, -37)
+trim.fill()
+
 function radar(s, glyph) {
   const h = s.hero
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, radarCanvas.width, radarCanvas.height)
+  ctx.drawImage(backdrop, 0, 0)
   ctx.setTransform(2, 0, 0, 2, 114, 114)
-  ctx.clearRect(-57, -57, 114, 114)
-  function dot(x, y, r, color) {
-    ctx.fillStyle = color
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, Math.PI * 2)
-    ctx.fill()
-  }
-  dot(0, 0, 55, '#1c1029b5')
-  ctx.strokeStyle = '#ffefb9a1'
-  ctx.lineWidth = 1.5
-  ctx.stroke()
-  ctx.fillStyle = '#ffec9933'
-  ctx.beginPath()
-  ctx.moveTo(-34, -37)
-  ctx.lineTo(0, 0)
-  ctx.lineTo(34, -37)
-  ctx.fill()
   const c = Math.cos(h.yaw),
     b = Math.sin(h.yaw)
   // Метки опасности стоят в тех же координатах, что и круги на земле.
@@ -260,7 +251,8 @@ function radar(s, glyph) {
       const x = p.x - h.x,
         z = p.z - h.z,
         v = Math.min(2.4, 49 / Math.hypot(x, z))
-      dot(
+      radarDot(
+        ctx,
         (x * c + z * b) * v,
         (-x * b + z * c) * v,
         p.type === 'titan' ? 6 : 3.4,
@@ -285,7 +277,7 @@ function radar(s, glyph) {
       ctx.stroke()
     }
   }
-  dot(0, 0, 4, '#ffec73')
+  radarDot(ctx, 0, 0, 4, '#ffec73')
 }
 function update() {
   const s = state
@@ -323,6 +315,7 @@ function update() {
     else label('note', glyph?.charge ? 'Печать · ' + Math.floor(glyph.charge * 100) + '%' : '')
   }
   radar(s, glyph)
+  if (!s.result) app.score(soundScene(s.wait, !!boss, s.elapsed - waveBegan))
 }
 function axis(a, b) {
   return Number(keys.has(a)) - Number(keys.has(b))

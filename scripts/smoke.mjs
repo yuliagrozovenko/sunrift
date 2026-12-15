@@ -8,10 +8,26 @@ const browser = await launchBrowser()
 const errors = []
 async function open(
   mode,
-  { viewport = { width: 1280, height: 720 }, seed = null, client = 'ok', hasTouch = true } = {}
+  {
+    viewport = { width: 1280, height: 720 },
+    seed = null,
+    client = 'ok',
+    hasTouch = true,
+    observeAudio = false,
+  } = {}
 ) {
   const page = await browser.newPage({ viewport, hasTouch, reducedMotion: 'reduce' })
   page.setDefaultTimeout(16000)
+  if (observeAudio)
+    await page.addInitScript(() => {
+      const Context = AudioContext
+      window.AudioContext = class extends Context {
+        constructor(...args) {
+          super(...args)
+          window.observedAudio = this
+        }
+      }
+    })
   page.on('pageerror', (e) => errors.push(mode + ' ' + e.message))
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(mode + ' ' + m.text().slice(0, 200))
@@ -72,7 +88,7 @@ async function open(
           getPurchases:async()=>localStorage.owned?[{productID:'sunfire'}]:[],
           purchase:async({id})=>{localStorage.owned='yes';return {productID:id}}
         }},
-        adv:{showRewardedVideo:({callbacks:c})=>{if(window.earn)c.onRewarded();c.onClose()}}
+        adv:{showRewardedVideo:({callbacks:c})=>{if(window.holdAd){window.pendingAd=c;return};if(window.earn)c.onRewarded();c.onClose()}}
       })}
     `,
       })
@@ -269,7 +285,11 @@ async function checkGuidePause(page) {
 }
 
 async function checkGuideKeyboard() {
-  const page = await open('yandex-ads', { hasTouch: false, viewport: { width: 800, height: 600 } })
+  const page = await open('yandex-ads', {
+    hasTouch: false,
+    observeAudio: true,
+    viewport: { width: 800, height: 600 },
+  })
   try {
     const calls = () => page.evaluate(() => window.calls)
     await page.keyboard.press('j')
@@ -290,10 +310,12 @@ async function checkGuideKeyboard() {
     await page.keyboard.press('Enter')
     await page.waitForSelector('#hud')
     assert.deepEqual(await calls(), ['ready', 'start'])
+    await page.waitForFunction(() => window.observedAudio?.state === 'running')
     await page.locator('#boon').focus()
     await page.keyboard.press('Space')
     assert.match(await page.textContent('#modal-heading'), /Журнал арены/)
     await checkGuidePause(page)
+    await page.waitForFunction(() => window.observedAudio?.state === 'suspended')
     assert.deepEqual(await calls(), ['ready', 'start', 'stop'])
     await page.evaluate(() => {
       window.events.game_api_pause()
@@ -310,6 +332,17 @@ async function checkGuideKeyboard() {
     await page.keyboard.press('Escape')
     assert.equal(await page.textContent('#modal-heading'), 'Солнечный разлом')
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.act), 'guide')
+    assert.deepEqual(await calls(), ['ready', 'start', 'stop', 'start', 'stop'])
+    await page.click(act('shop'))
+    await page.evaluate(() => (window.holdAd = true))
+    await page.click(act('ad'))
+    await page.waitForFunction(() => !!window.pendingAd)
+    assert.equal(await page.evaluate(() => window.observedAudio?.state), 'suspended')
+    await page.evaluate(() => window.pendingAd.onClose())
+    await page.waitForFunction(() =>
+      document.querySelector('#modal').textContent.includes('Просмотр не завершён')
+    )
+    assert.equal(await page.evaluate(() => window.observedAudio?.state), 'suspended')
     assert.deepEqual(await calls(), ['ready', 'start', 'stop', 'start', 'stop'])
   } finally {
     await page.close()
