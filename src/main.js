@@ -6,6 +6,8 @@ import { kitStatus, ROUTE } from './sortie.js'
 import { scene } from './scene.js'
 import { BOONS, fieldGuide } from './field-guide.js'
 import { soundScene } from './sound.js'
+import { bindAndroid, restore } from './android/lifecycle.js'
+const android = import.meta.env.MODE === 'rustore' || import.meta.env.MODE === 'rustore-demo'
 const options = {
   title: 'Солнечный разлом',
   map: 'Выбор арены',
@@ -53,6 +55,10 @@ let state,
 const keys = new Set()
 function load(level, kit = null) {
   state = arena(level, kit)
+  if (android) {
+    const resumed = restore(state, app.data.run)
+    $('go').firstChild.nodeValue = resumed ? 'Продолжить бой ' : 'В бой '
+  }
   ready = true
   bank = noteEnd = waveBegan = 0
   display('')
@@ -363,6 +369,7 @@ function update() {
 function axis(a, b) {
   return Number(keys.has(a)) - Number(keys.has(b))
 }
+const checkpoint = android ? bindAndroid(app, () => !ready && state) : null
 let lastDraw = 0
 function frame(now) {
   const dt = Math.min(0.09, (now - last) / 1000)
@@ -385,6 +392,7 @@ function frame(now) {
       input.pulse = input.dash = false
     }
     update()
+    if (android) checkpoint(now)
     if (state.result)
       app.finish(
         state.result.stars,

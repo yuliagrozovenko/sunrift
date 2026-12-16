@@ -12,3 +12,11 @@ playwright-report/
 promo/gameplay.mp4
 promo/portrait.mp4
 promo/social/silent.mp4
+
+# Подписи Android и пересобираемые пакеты
+*.jks
+*.keystore
+*.p12
+*.apk
+*.aab
+*.idsig

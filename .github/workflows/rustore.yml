@@ -1,0 +1,65 @@
+name: RuStore offline Android
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - android/**
+      - src/**
+      - scripts/*rustore*
+      - scripts/android-*
+      - promo/rustore/**
+      - promo/icon.png
+      - index.html
+      - package*.json
+      - .github/workflows/rustore.yml
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Select JDK 21 and Android 36
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          tools=''
+          for bin in "$sdk/cmdline-tools/latest/bin" "$sdk"/cmdline-tools/*/bin; do
+            if [[ -x "$bin/sdkmanager" && -x "$bin/avdmanager" ]]; then tools="$bin"; break; fi
+          done
+          [[ -n "$tools" ]] || { echo 'Missing SDK command-line tools'; exit 1; }
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "$tools" >> "$GITHUB_PATH"
+          "$tools/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+      - run: npm ci
+      - name: Offline APKs and test signature, browser, bundle
+        run: |
+          npm run build:rustore
+          npm run smoke:rustore
+          npm run package:rustore
+        env:
+          CHROMIUM: /usr/bin/google-chrome
+      - name: Run actual Android activities on disposable emulator
+        run: |
+          if ! test -w /dev/kvm; then sudo setfacl -m "u:$USER:rw" /dev/kvm; fi
+          bash android/emulator.sh
+      - name: Save only emulator log and test screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sunrift-android-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/rustore/emulator.log
+            dist/rustore/device-check.log
+            dist/rustore/device/*.png
+          retention-days: 7
+          if-no-files-found: warn
