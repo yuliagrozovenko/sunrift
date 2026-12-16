@@ -22,7 +22,11 @@
     "audit:layout": "node scripts/audit-layout.mjs",
     "smoke:pointer": "node scripts/smoke-pointer.mjs",
     "smoke:atlas": "node scripts/smoke-atlas.mjs",
-    "smoke:site": "node scripts/smoke-site.mjs"
+    "smoke:site": "node scripts/smoke-site.mjs",
+    "build:rustore": "node scripts/android-web.mjs && bash android/build.sh",
+    "smoke:rustore": "node scripts/smoke-rustore.mjs --apk",
+    "package:rustore": "node scripts/android-kit.mjs",
+    "verify:rustore": "npm run verify && npm run build:rustore && npm run smoke:rustore && npm run package:rustore"
   },
   "type": "module",
   "private": true,
