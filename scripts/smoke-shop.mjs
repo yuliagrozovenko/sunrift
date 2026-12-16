@@ -50,9 +50,10 @@ function launch(network) {
 }
 try {
   await mkdir('release/screens', { recursive: true })
-  for (const net of ['vk', 'ok', 'site']) {
-    const web = net === 'site'
-    const zip = unzipSync(await readFile('release/' + (web ? 'site' : 'vk-paid') + '.zip'))
+  for (const mode of ['vk-paid', 'ok-paid', 'ok', 'vk-cloud', 'site']) {
+    const net = mode.split('-')[0],
+      web = net === 'site'
+    const zip = unzipSync(await readFile('release/' + mode + '.zip'))
     const p = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
     p.setDefaultTimeout(22000)
     p.on('pageerror', (e) => errors.push(e.message))
@@ -96,34 +97,42 @@ try {
           })
         )
     })
-    await p.addInitScript(() => {
-      window.addEventListener('message', async (e) => {
-        const { handler, params, type } = e.data
-        if (type !== 'vk-connect') return
-        if (handler === 'VKWebAppShowOrderBox') await window.completeOrder(params.item)
-        const handlers = ['VKWebAppShowOrderBox', 'VKWebAppStorageGet', 'VKWebAppStorageSet']
-        window.postMessage(
-          {
-            type: handler + 'Result',
-            data: {
-              request_id: params.request_id,
-              keys: [],
-              supportedHandlers: handlers,
-              handlers,
-              result: true,
-              status: 'success',
+    const fullLaunch = web ? '' : launch(net)
+    await p.addInitScript(
+      (paramsForApp) => {
+        window.launchCalls = 0
+        window.addEventListener('message', async (e) => {
+          const { handler, params, type } = e.data
+          if (type !== 'vk-connect') return
+          if (handler === 'VKWebAppGetLaunchParams') window.launchCalls++
+          if (handler === 'VKWebAppShowOrderBox') await window.completeOrder(params.item)
+          const handlers = ['VKWebAppShowOrderBox', 'VKWebAppStorageGet', 'VKWebAppStorageSet']
+          window.postMessage(
+            {
+              type: handler + 'Result',
+              data: {
+                ...(handler === 'VKWebAppGetLaunchParams' ? paramsForApp : {}),
+                request_id: params.request_id,
+                keys: [],
+                supportedHandlers: handlers,
+                handlers,
+                result: true,
+                status: 'success',
+              },
             },
-          },
-          '*'
-        )
-      })
-    })
+            '*'
+          )
+        })
+      },
+      Object.fromEntries(new URLSearchParams(fullLaunch))
+    )
     await p.route('**/*', async (r) => {
       const req = r.request(),
         url = new URL(req.url()),
         path = url.pathname.slice(1)
       if (url.hostname === 'test.invalid' && path.startsWith('api/game/')) {
         const body = req.postDataJSON()
+        if (path === 'api/game/web-options') return r.fulfill({ json: { providers: [] } })
         try {
           const result = service.api(path.slice(9), body, req.headers().authorization?.slice(7))
           return r.fulfill({ json: result })
@@ -158,15 +167,27 @@ try {
         await click('shop')
       }
     }
-    await p.goto('https://test.invalid/index.html' + (web ? '' : '?' + launch(net)))
+    const query = new URLSearchParams(fullLaunch)
+    if (mode === 'ok') query.delete('sign')
+    if (mode === 'vk-cloud') query.delete('vk_ts')
+    await p.goto('https://test.invalid/index.html' + (web ? '' : '?' + query))
     await shop()
     if (web) {
       await Promise.all([p.waitForEvent('load'), click('create')])
-      await shop()
       await click('reveal')
       assert.match(await p.inputValue('#my-code'), /^[a-zA-Z0-9_-]{32}$/)
       assert.equal(await p.locator('[data-cost]').count(), 0)
     } else {
+      if (mode === 'ok' || mode === 'vk-cloud') {
+        assert.equal(await p.evaluate(() => window.launchCalls), 1)
+        assert.equal(await p.locator('[data-cost],#price').count(), 0)
+        await click('restore')
+        await p.getByText('Покупки проверены', { exact: true }).waitFor()
+        await p.getByText('Выключить эффект', { exact: true }).waitFor()
+        await p.close()
+        console.log(mode, 'server profile, old entitlement, no sale OK')
+        continue
+      }
       await p.waitForSelector('[data-cost="' + EFFECT + '"]')
       await p.locator('.boutique').scrollIntoViewIfNeeded()
       if (net === 'ok') await p.screenshot({ path: 'release/screens/boutique.jpg', quality: 90 })

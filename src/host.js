@@ -1,7 +1,6 @@
-import { BALANCE, GAME, PRODUCT, ids } from './product.js'
+import { BALANCE, PRODUCT, ids } from './product.js'
 import { applyStore, lockMarket } from './market.js'
 
-const savedKey = GAME + '_web_profile'
 export async function request(route, data = {}, token) {
   const headers = { 'content-type': 'application/json' }
   if (token) headers.authorization = 'Bearer ' + token
@@ -26,28 +25,15 @@ function bounded(promise, ms) {
 }
 export async function host(p, bridge, params, readSave) {
   // В сборках оставляем только свой способ оплаты. В тестах Node без Vite смотрим на переданный мост.
-  const web = import.meta.env?.MODE === 'site' || (import.meta.env?.MODE !== 'vk-paid' && !bridge)
+  const web = import.meta.env?.MODE === 'site' || (!import.meta.env?.MODE && !bridge)
   const signed =
     params && new URLSearchParams([...params].filter(([k]) => k === 'sign' || k.startsWith('vk_')))
   let session
   if (web) {
-    const key = localStorage.getItem(savedKey)
-    p.web = true
-    p.service = 'Сайт'
-    p.signIn = async (code) => {
-      const x = await request('web-session', code ? { key: code } : { create: true })
-      localStorage.setItem(savedKey, x.key)
-      location.reload()
-    }
-    if (!key) return
-    p.web = false
-    session = await request('web-session', { key })
-    p.web = true
-    p.code = key
-    p.logout = () => {
-      localStorage.removeItem(savedKey)
-      location.reload()
-    }
+    const { connectSite, webProfile } = await import('./site.js')
+    p.webProfile = webProfile
+    session = await connectSite(p, request)
+    if (!session) return
   } else {
     if (!signed.has('sign')) return
     session = await request('session', { launch: signed.toString() })
@@ -56,20 +42,18 @@ export async function host(p, bridge, params, readSave) {
   let revision = session.revision
   const canOrder =
     web ||
-    (await bounded(
-      Promise.resolve()
-        .then(() => bridge.supportsAsync('VKWebAppShowOrderBox'))
-        .catch(() => false),
-      1500
-    )) === true
+    (import.meta.env?.MODE !== 'ok' &&
+      import.meta.env?.MODE !== 'vk-cloud' &&
+      (await bounded(
+        Promise.resolve()
+          .then(() => bridge.supportsAsync('VKWebAppShowOrderBox'))
+          .catch(() => false),
+        1500
+      )) === true)
   const api = (method, data) => request(method, data, token)
   const data = readSave(session.profile)
   if (session.profile && !data) throw Error('Unrecognized save')
-  if (web) {
-    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(p.code))
-    p.identity = 'site_' + Array.from(new Uint8Array(bytes), (v) => v.toString(16).padStart(2, '0')).join('')
-    p.authorized = true
-  } else p.identity += '_' + signed.get('vk_app_id') + (state.test ? '_test' : '')
+  if (!web) p.identity += '_' + signed.get('vk_app_id') + (state.test ? '_test' : '')
   if (data || web || state.test) p.remote = data
   p.server = true
   p.revision = revision

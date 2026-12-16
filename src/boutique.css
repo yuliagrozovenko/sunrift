@@ -118,3 +118,18 @@ dialog button.contract:after {
     }
   }
 }
+
+.boutique a {
+  color: #acebff;
+  text-decoration: underline;
+}
+.boutique label,
+.boutique button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.boutique input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+}

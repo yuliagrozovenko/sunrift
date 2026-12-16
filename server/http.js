@@ -1,5 +1,7 @@
 import { createServer } from 'node:http'
 import { check, parseFields, Failure, createService } from './service.js'
+import { identity } from './identity.js'
+import { storefront } from './shop.js'
 import { site } from './web.js'
 import { createOrders } from './orders.js'
 
@@ -14,7 +16,9 @@ export function application(env, options = {}) {
           mode: env.VK_MODE,
         })
       : null
-  const service = createService(env, { ...options, web: site(env), legacy })
+  const web = site(env)
+  const service = createService(env, { ...options, web, legacy })
+  const access = identity(env, service, options)
   const server = createServer(async (req, res) => {
     const [route, query] = req.url.split('?')
     const ok = route === '/api/ok/callback',
@@ -24,6 +28,24 @@ export function application(env, options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     const json = (data) => res.end(JSON.stringify(data))
     try {
+      if (route === '/shop' && web) {
+        check(req.method === 'GET', 405)
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+        )
+        res.setHeader('Content-Type', 'text/html; charset=utf-8')
+        return res.end(storefront(web))
+      }
+      if (['/api/web/oauth/yandex', '/api/web/oauth/vk'].includes(route)) {
+        check(req.method === 'GET', 405)
+        let hash = '#login-failed'
+        try {
+          hash = await access.callback(req, res, route.split('/').pop(), query)
+        } catch {}
+        res.writeHead(303, { 'Referrer-Policy': 'no-referrer', Location: '/' + hash })
+        return res.end()
+      }
       if (ok) {
         check(req.method === 'GET' && query && req.url.split('?').length === 2, 405)
         return json(service.okCallback(parseFields(query)))
@@ -70,11 +92,19 @@ export function application(env, options = {}) {
         check(value, 403)
         return json(value)
       }
-      check(/^\/api\/game\/(session|web-session|state|save|checkout|withdraw)$/.test(route), 404)
+      check(
+        /^\/api\/game\/(session|web-session|web-options|web-logout|web-start|state|save|checkout|withdraw)$/.test(
+          route
+        ),
+        404
+      )
       const data = JSON.parse(raw)
       check(data && typeof data === 'object' && !Array.isArray(data))
       const token = /^Bearer ([A-Za-z0-9_-]{32})$/.exec(req.headers.authorization || '')?.[1]
-      return json(service.api(route.split('/').pop(), data, token))
+      const method = route.split('/').pop()
+      if (['web-start', 'web-options', 'web-logout'].includes(method))
+        return json(access.api(req, res, method, data, token))
+      return json(service.api(method, data, token))
     } catch (e) {
       const known = e instanceof Failure
       if (ok) {

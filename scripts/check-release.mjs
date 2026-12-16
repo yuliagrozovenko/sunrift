@@ -7,9 +7,13 @@ const expected = new Set([
   'web.zip',
   'vk.zip',
   'vk-paid.zip',
+  'vk-cloud.zip',
+  'ok.zip',
+  'ok-paid.zip',
   'site.zip',
   'yandex.zip',
   'yandex-ads.zip',
+  'yandex-restore.zip',
   'Sunrift.html',
 ])
 for (const line of manifest.trim().split(/\r?\n/)) {
@@ -25,14 +29,20 @@ for (const line of manifest.trim().split(/\r?\n/)) {
     .filter(([path]) => path.endsWith('.js') || path.endsWith('.html'))
     .map(([, data]) => Buffer.from(data))
   const includes = (marker) => code.some((file) => file.includes(marker))
-  const yandex = name === 'yandex.zip' || name === 'yandex-ads.zip'
+  const yandex = name.startsWith('yandex')
   assert.equal(html.includes('/sdk.js'), yandex, name + ': Yandex SDK')
   for (const method of ['YaGames', 'getPlayer', 'showRewardedVideo'])
     assert.equal(includes(method), yandex, name + ': ' + method)
-  for (const method of ['getPayments', 'getCatalog', 'getPurchases', 'consumePurchase'])
-    assert.equal(includes(method), name === 'yandex.zip', name + ': ' + method)
-  const vk = name === 'vk.zip' || name === 'vk-paid.zip'
+  for (const method of ['getPayments', 'getPurchases', 'consumePurchase'])
+    assert.equal(
+      includes(method),
+      name === 'yandex.zip' || name === 'yandex-restore.zip',
+      name + ': ' + method
+    )
+  assert.equal(includes('getCatalog'), name === 'yandex.zip', name + ': catalog')
+  const vk = ['vk.zip', 'vk-paid.zip', 'vk-cloud.zip', 'ok.zip', 'ok-paid.zip'].includes(name)
   assert.equal(includes('vk-connect'), vk, name + ': VK Bridge')
+  assert.equal(includes('web-start'), name === 'site.zip', name + ': external login')
   assert.equal(includes('auth.robokassa.ru'), name === 'site.zip', name + ': Robokassa')
   if (!vk) assert.ok(!includes('VKWebAppShowOrderBox'), name + ': VK order box')
   if (offline) continue

@@ -54,7 +54,19 @@ export async function session(options) {
       game = value
       load(true)
       sdk.ready()
-      if (sdk.web && location.hash === '#store') shop(menu, 'Проверьте статус покупки')
+      if (sdk.web) {
+        const messages = new Map([
+          ['#store', 'Проверьте статус покупки. Откройте «Восстановить покупки».'],
+          ['#profile', 'Профиль сайта. Сохраните личный код.'],
+          ['#linked', 'Проверьте привязки в профиле сайта.'],
+          ['#signed-in', sdk.authorized ? 'Вход выполнен' : 'Войти не удалось. Начните заново.'],
+          ['#login-failed', 'Не удалось войти или привязать аккаунт. Войдите по коду или повторите попытку.'],
+        ])
+        if (messages.has(location.hash)) {
+          shop(menu, messages.get(location.hash))
+          history.replaceState(null, '', location.pathname)
+        }
+      }
       sync()
     },
   }
@@ -535,7 +547,7 @@ export async function session(options) {
         button('sortie', 'Короткая вылазка', 'sortie-link') +
         button('map', options.map) +
         button('restart', 'Начать заново') +
-        button('shop', options.shop) +
+        button('shop', sdk.web ? 'Профиль и кристаллы' : options.shop) +
         button('help', 'Как играть') +
         button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
         button('mix', 'Музыка и эффекты') +

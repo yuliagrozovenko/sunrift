@@ -25,7 +25,26 @@ const files = [
   ['mobile-2.jpg', 'mjpeg', 720, 1280],
   ['atlas.jpg', 'mjpeg', 1280, 720],
 ]
-if (process.argv.includes('--video')) files.push(['gameplay.mp4', 'h264', 960, 540])
+if (process.argv.includes('--social'))
+  files.push(
+    ['social/vk-universal.png', 'png', 576, 576],
+    ['social/vk-catalog.png', 'png', 278, 278],
+    ['social/vk-small.png', 'png', 150, 150],
+    ['social/favicon.png', 'png', 32, 32],
+    ['social/snippet.png', 'png', 1120, 630],
+    ['social/hero.png', 'png', 1560, 520],
+    ['gameplay-3.jpg', 'mjpeg', 1280, 720],
+    ['mobile-3.jpg', 'mjpeg', 720, 1280],
+    ...['maskable', 'sunfire', 'void_crown', 'sunrift_100', 'sunrift_500'].map((name) => [
+      'social/' + name + '.png',
+      'png',
+      512,
+      512,
+    ]),
+    ...Array.from({ length: 5 }, (_, i) => ['social/battle-0' + (i + 1) + '.jpg', 'mjpeg', 1200, 600])
+  )
+if (process.argv.includes('--video'))
+  files.push(['gameplay.mp4', 'h264', 1280, 720], ['portrait.mp4', 'h264', 720, 1280])
 const seen = new Set()
 for (const [file, codec, width, height] of files) {
   const name = root + '/' + file
