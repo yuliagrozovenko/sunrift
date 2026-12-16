@@ -1,0 +1,65 @@
+channel	rule	path	min	check
+common	work	brand/developer.png	1	Знак из собственной модели, согласовать публичное имя
+common	work	sources/rights.md	1	Источники и статусы прав, владелец подтверждает
+common	work	copy/{lang}/facts.md	1	Описание кампании, вылазок и управления
+common	work	qa/results.md	1	Протокол локальных и внешних проверок с версией
+common	work	qa/links.md	1	Публичные маршруты без параметров входа
+common	if	sources/art/*	1	Сценарий отрисовки и геометрия игры
+common	if	sources/gameplay/{lang}/*	1	Запись боя и композиция арены 500
+common	if	commerce/products.tsv	1	Справочник тестовых SKU и единиц расчёта
+common	if	commerce/icons/*	1	По одной иллюстрации для каждого SKU
+common	if	commerce/tests.md	1	Тесты покупок, отмены и восстановления
+common	if	qa/review.md	1	Сценарий модератора, ограничения версии
+common	optional	qa/evidence/*	1	Контроль программ и итогов локальных тестов
+yandex	required	yandex/build/game.zip	1	В архиве один корневой index.html; до 100 МБ до сжатия
+yandex	required	yandex/{lang}/card.md	1	Русские поля, краткое описание до 70 знаков
+yandex	required	yandex/common/icon.png	1	512×512, иллюстрация стража
+yandex	required	yandex/common/cover.png	1	800×470, иллюстрация титана
+yandex	if	yandex/{lang}/desktop/*.{jpg,jpeg,png}	2	Реальные бои, три кадра 1280×720
+yandex	if	yandex/{lang}/mobile/*.{jpg,jpeg,png}	2	Сенсорный режим, три кадра 720×1280
+yandex	required	yandex/{lang}/gameplay-16x9.mp4	1	Бой 1280×720, H.264 с музыкой, до 28 с и 100 МБ
+yandex	optional	yandex/{lang}/gameplay-9x16.mp4	1	Бой 720×1280, H.264 с музыкой, до 28 с и 100 МБ
+yandex	optional	yandex/{lang}/ad-16x9.mp4	1	Отдельная нарезка 1280×720
+yandex	optional	yandex/{lang}/ad-9x16.mp4	1	Отдельная нарезка 720×1280
+yandex	optional	yandex/common/hero-desktop.{jpg,png}	1	Широкая витрина 1560×520
+yandex	optional	yandex/common/hero-mobile.{jpg,png}	1	Мобильная витрина 1400×1400
+yandex	optional	yandex/common/maskable.png	1	Маска 512×512, проверить обрезку
+yandex	if	yandex/products/*	1	-В выбранном ZIP нет покупок; импорт не нужен
+yandex	if	yandex/events/*	1	-В игре нет событий с ограниченным сроком
+vk	required	vk/card.md	1	Русские поля и слоган до 32 знаков
+vk	work	vk/launch.md	1	Официальный запуск и проверка режима без новых заказов
+vk	required	vk/icons/universal-576.png	1	576×576, универсальная
+vk	required	vk/icons/catalog-278.png	1	278×278, каталог
+vk	required	vk/icons/small-150.png	1	150×150, статичный запуск
+vk	optional	vk/icons/favicon-32.png	1	Фавикон 32×32
+vk	required	vk/images/snippet-1120.png	1	Карточка ссылки 1120×630
+vk	required	vk/screenshots/*.{jpg,jpeg,png}	1	Пять боевых кадров 1200×600
+vk	optional	vk/launch/animated.json	1	Векторный цикл 96×96 до 24 КБ
+vk	optional	vk/video/promo.mp4	1	Бой и музыка
+vk	optional	vk/video/highlight.mp4	1	Бой без аудиодорожки
+vk	if	vk/attachments/*.{jpg,png,mp4,pdf}	1	Журнал целей: пояснение для модератора
+ok	work	ok/launch.md	1	Отдельная проверка подписанного запуска
+ok	work	ok/card.md	1	Поля и наследование оформления
+ok	if	ok/media/*	1	-До проверки кабинета отличий в наследовании не подтверждено
+ok	if	ok/payments.md	1	Закрытый тест, две разные точки уведомлений
+web	work	web/deploy.md	1	Версия API и клиента, развёртывание и откат
+web	work	web/preview/*.{png,jpg,webp,ico,svg}	1	Фавикон, иконка и сниппет сайта
+web	if	web/build/*	1	Клиент сайта, без серверных файлов
+web	if	web/legal/terms.*	1	Условия: перед открытием магазина нужна утверждённая версия
+web	if	web/legal/privacy.*	1	Данные: требуется подтверждение оператора
+web	if	web/offline/*.html	1	Локальная версия HTML без API
+rustore	required	rustore/build/*.{apk,aab}	1	!Требуется подпись владельца, тестовые и неподписанные APK не принимаются
+rustore	required	rustore/card.md	1	Тексты мобильной версии, анкета и контакт ожидают подтверждения
+rustore	work	rustore/technical.md	1	Пакет, версия, разрешения, подпись и ограничения
+rustore	required	rustore/icon.{jpg,png}	1	Иконка 512×512, до 3 МБ
+rustore	required	rustore/phone/*.{jpg,png}	3	Три сенсорных кадра телефона, по 3 МБ максимум
+rustore	if	rustore/tablet/*.{jpg,png}	3	Три сенсорных кадра планшета, по 5 МБ максимум
+rustore	if	rustore/tv/screens/*.{jpg,png}	3	-Телевизоры без сенсорного управления не поддерживаются
+rustore	if	rustore/tv/banner.*	1	-Баннер для ТВ не применяется к этой сборке
+rustore	optional	rustore/videos.md	1	-Для двух публичных ссылок VK Видео нужна публикация владельцем
+rustore	optional	rustore/faq.md	1	Подсказки для веб-карточки
+rustore	if	rustore/legal/privacy.*	1	Описание локальных данных без сетевых SDK
+rustore	if	rustore/legal/terms.*	1	-В офлайн-версии нет кассы
+rustore	if	rustore/legal/return.*	1	-Нет внешнего платёжного окна
+rustore	if	rustore/ads/verification.md	1	-В этой сборке нет РСЯ
+rustore	if	rustore/ads/app-ads.txt	1	-Подтверждение домена рекламы не применяется

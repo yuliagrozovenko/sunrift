@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { check, parseFields, Failure, createService } from './service.js'
 import { identity } from './identity.js'
-import { storefront } from './shop.js'
+import { storefront, documentPage } from './shop.js'
 import { site } from './web.js'
 import { createOrders } from './orders.js'
 
@@ -28,14 +28,15 @@ export function application(env, options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     const json = (data) => res.end(JSON.stringify(data))
     try {
-      if (route === '/shop' && web) {
-        check(req.method === 'GET', 405)
+      if (web && ['/shop', '/terms', '/privacy'].includes(route)) {
+        check(req.method === 'GET' || req.method === 'HEAD', 405)
+        check(route === '/shop' || web.pages[route], 404)
         res.setHeader(
           'Content-Security-Policy',
           "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
         )
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
-        return res.end(storefront(web))
+        return res.end(route === '/shop' ? storefront(web) : documentPage(web, route))
       }
       if (['/api/web/oauth/yandex', '/api/web/oauth/vk'].includes(route)) {
         check(req.method === 'GET', 405)

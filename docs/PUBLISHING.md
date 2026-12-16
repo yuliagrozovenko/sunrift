@@ -1,5 +1,7 @@
 # Солнечный разлом: комплект для черновика
 
+[Инструкция к ведомости и проверкам](publishing/README.md) · [64 позиции](publishing/inventory.tsv) · [паспорт пяти каналов](publishing/passport.md). Из подготовленных release выполните npm run render:publication и npm run verify:publication. Появятся два отдельных архива клиента с материалами и API, а также пакет QA Android. В мобильной витрине Яндекса используйте [отдельный арт 1400×1400](../promo/social/hero-mobile.png), а не растянутую обложку. Оба рекламных ролика смонтированы из боя, не заменяют горизонтальное видео игрового процесса.
+
 Это материалы для подготовки публикации. Они не подтверждают модерацию, доступность в каталоге или работу с реальной оплатой. Публичного размещения, заказа и загрузки в кабинеты не было. Для выбора сборки уточните, продаются ли товары в предыдущей версии. Если да, **нельзя** переходить на сборку без магазина: прежние покупки могут перестать восстанавливаться.
 
 [Паспорт выпуска](RELEASE.md) содержит параметры, обязательные действия владельца и матрицу подтверждённого и непроверенного. Ни один платный вариант **не одобрен для реальных продаж**.
@@ -65,14 +67,15 @@ npm run check:release
 npm run verify
 node scripts/render-key-art.mjs promo
 node scripts/render-key-art.mjs promo/social --social
+node scripts/render-key-art.mjs promo/social --publication
 node scripts/render-gameplay.mjs
 node scripts/render-gameplay.mjs --extra
 PROMO_DIR=promo/social node scripts/render-gameplay.mjs --social
 node scripts/render-score-samples.mjs
 node scripts/render-gameplay.mjs --video
 node scripts/render-gameplay.mjs --video --portrait
-ffmpeg -nostdin -i promo/gameplay.mp4 -an -c:v copy -movflags +faststart promo/social/silent.mp4
-node scripts/check-promo.mjs --video --social
+bash scripts/promo-cuts.sh
+node scripts/check-promo.mjs --video --social --publication
 ~~~
 
 Если видео ещё не приложено, `node scripts/check-promo.mjs` проверит основные картинки и длины текстов; `--social` добавляет проверку новых иллюстраций и снимков. Скрипты рендера перезаписывают только названные файлы в выбранных каталогах. Не запускайте несколько тяжёлых прогонов WebGL параллельно на одном программном GPU. Сравнивайте хеши полученного комплекта, а не разных ОС или видеодрайверов: растеризация и кодирование могут отличаться.

@@ -1,5 +1,7 @@
 # Солнечный разлом · Android для RuStore
 
+[Общий комплект](publishing/README.md) отделён от тестового архива. Для карточки добавлены [вторая галерея для планшетов](../promo/rustore/tablet/) и [FAQ](publishing/faq.md). Съёмка после сборки: node scripts/smoke-rustore.mjs --apk --screens --tablet. Это ресурс preview APK в Chromium 1280×800 при DPR 1,6, не результат на физическом планшете. Перед подачей повторить сценарии на устройстве.
+
 Это комплект для локальной проверки, **не готовая публикация**. Нужны подтверждённые идентификатор, версия, подпись, контакт, анкета и проверка на Android. Архив целиком в магазин не загружать.
 
 ## С чего начать
@@ -43,5 +45,5 @@ Linux: Node 24, npm, JDK 21, Android SDK Platform 36 и Build Tools 36.0.0, Chro
 
 ## Основания
 
-- Пример Realm Guardians: [Android](https://github.com/Xsenus/realm-guardians/blob/d392fc2d7656a8f8cb9ce605351cf1063c82db50/docs/RUSTORE.md), [монетизация](https://github.com/Xsenus/realm-guardians/blob/d392fc2d7656a8f8cb9ce605351cf1063c82db50/docs/RUSTORE-MONETIZATION.md). Взяты разделение автономной и тестовой версий, маршрут модератора, тесты без сети и восстановление. Не переносились чужие ключи, приложение и интеграции.
+- Пример Realm Guardians: [Android](https://github.com/Xsenus/realm-guardians/blob/2432368f9bfcef7bf810aa37ca5732baafa772c2/docs/RUSTORE.md), [монетизация](https://github.com/Xsenus/realm-guardians/blob/2432368f9bfcef7bf810aa37ca5732baafa772c2/docs/RUSTORE-MONETIZATION.md). Взяты разделение автономной и тестовой версий, маршрут модератора, тесты без сети и восстановление. Не переносились чужие ключи, приложение и интеграции.
 - [RuStore: требования, особенно 8.1 и 8.2](https://www.rustore.ru/help/developers/publishing-and-verifying-apps/requirement-apps), [подача](https://www.rustore.ru/help/developers/publishing-and-verifying-apps/app-publication), [кадры](https://www.rustore.ru/help/work-with-rustore-api/api-upload-publication-app/apk-screens-upload), [локальные ресурсы Android](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content).

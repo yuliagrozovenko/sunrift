@@ -100,6 +100,7 @@ try {
           css: 'text/css',
           woff2: 'font/woff2',
           svg: 'image/svg+xml',
+          png: 'image/png',
         }[path.split('.').pop()],
       })
     } catch (e) {
@@ -122,6 +123,26 @@ try {
   assert.equal(calls, 0)
   assert.equal(await page.locator('#enter-code').count(), 0)
   await page.goto(cfg.WEB_ORIGIN)
+  const preview = await page.evaluate(async () => {
+    const result = []
+    for (const selector of ['link[rel=icon]', 'link[rel=apple-touch-icon]', 'meta[property="og:image"]']) {
+      const tag = document.querySelector(selector)
+      const image = new Image()
+      image.src = tag.href || tag.content
+      await image.decode()
+      result.push([new URL(image.src).origin, image.naturalWidth, image.naturalHeight])
+    }
+    return result
+  })
+  assert.deepEqual(preview, [
+    [cfg.WEB_ORIGIN, 32, 32],
+    [cfg.WEB_ORIGIN, 512, 512],
+    [cfg.WEB_ORIGIN, 1120, 630],
+  ])
+  assert.equal(
+    await page.locator('meta[name=description]').getAttribute('content'),
+    JSON.parse(await readFile('promo/listing.ru.json', 'utf8')).short
+  )
   await shop()
   await screen()
   await click('id-yandex')

@@ -22,3 +22,10 @@ export function storefront(web) {
   ${web.public.documents ? '<p><a href="/terms">Условия продажи</a> · <a href="/privacy">Политика обработки данных</a></p>' : ''}
   </main></body></html>`
 }
+
+export function documentPage(web, route) {
+  const title = route === '/terms' ? 'Условия продажи' : 'Политика обработки данных'
+  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · Солнечный разлом</title>
+  <style>body{background:#161833;color:#fbfaff;font:18px/1.5 system-ui;margin:auto;max-width:39em;padding:1.4em;overflow-wrap:anywhere}h1,a{color:#ffe49e}p{white-space:pre-wrap}</style></head>
+  <body><main><a href="/shop">← Магазин сайта</a><h1>${title}</h1><p>${safe(web.pages[route])}</p></main></body></html>`
+}

@@ -10,6 +10,11 @@ export function site(env) {
   const seller = env.WEB_SELLER?.trim(),
     contact = env.WEB_SUPPORT?.trim(),
     documents = env.WEB_DOCUMENTS === 'confirmed'
+  // Без этой пары страницы по-прежнему можно отдавать через существующий reverse proxy.
+  const pages = { '/privacy': env.WEB_PRIVACY_TEXT?.trim(), '/terms': env.WEB_TERMS_TEXT?.trim() }
+  if (env.WEB_PRIVACY_TEXT !== undefined || env.WEB_TERMS_TEXT !== undefined) {
+    check(documents && Object.values(pages).every((text) => text && !/черновик|\[заполнить\]/i.test(text)))
+  }
   const login = env.RK_LOGIN || 'site'
   const first = env[test ? 'RK_TEST_PASSWORD1' : 'RK_LIVE_PASSWORD1']
   const second = env[test ? 'RK_TEST_PASSWORD2' : 'RK_LIVE_PASSWORD2']
@@ -36,6 +41,7 @@ export function site(env) {
   }
   const paused = env.RK_PAUSE_SALES === '1'
   return {
+    pages,
     public: {
       seller,
       contact,
