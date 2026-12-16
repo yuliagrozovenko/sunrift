@@ -20,30 +20,33 @@ const settings = {
   WEB_SELLER: 'Студия <тест>',
   WEB_SUPPORT: 'help@example.invalid',
 }
-async function fixture(t) {
+async function fixture(t, overrides = {}) {
   let now = 1800000000000,
     challenge = '',
     uid = '54'
-  const server = application(settings, {
-    clock: () => now,
-    providerFetch: async (url, init) => {
-      if (url === 'https://login.yandex.ru/info?format=json') {
-        assert.equal(init.headers.authorization, 'OAuth synthetic')
-        return Response.json({ psuid: uid, client_id: settings.WEB_YANDEX_ID })
-      }
-      const body = init.body
-      assert.equal(createHash('sha256').update(body.get('code_verifier')).digest('base64url'), challenge)
-      assert.equal(body.get('grant_type'), 'authorization_code')
-      if (url === 'https://id.vk.ru/oauth2/auth') {
-        assert.equal(body.get('device_id'), 'trial-device')
-        assert.equal(body.get('client_id'), settings.WEB_VK_ID)
-        return Response.json({ user_id: uid, access_token: 'synthetic', state: body.get('state') })
-      }
-      assert.equal(url, 'https://oauth.yandex.ru/token')
-      assert.equal(body.get('client_secret'), settings.WEB_YANDEX_SECRET)
-      return Response.json({ access_token: 'synthetic' })
-    },
-  })
+  const server = application(
+    { ...settings, ...overrides },
+    {
+      clock: () => now,
+      providerFetch: async (url, init) => {
+        if (url === 'https://login.yandex.ru/info?format=json') {
+          assert.equal(init.headers.authorization, 'OAuth synthetic')
+          return Response.json({ psuid: uid, client_id: settings.WEB_YANDEX_ID })
+        }
+        const body = init.body
+        assert.equal(createHash('sha256').update(body.get('code_verifier')).digest('base64url'), challenge)
+        assert.equal(body.get('grant_type'), 'authorization_code')
+        if (url === 'https://id.vk.ru/oauth2/auth') {
+          assert.equal(body.get('device_id'), 'trial-device')
+          assert.equal(body.get('client_id'), settings.WEB_VK_ID)
+          return Response.json({ user_id: uid, access_token: 'synthetic', state: body.get('state') })
+        }
+        assert.equal(url, 'https://oauth.yandex.ru/token')
+        assert.equal(body.get('client_secret'), settings.WEB_YANDEX_SECRET)
+        return Response.json({ access_token: 'synthetic' })
+      },
+    }
+  )
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
@@ -209,4 +212,30 @@ test('Сайт: приостановка продаж не отменяет по
   for (let i = 0; i < 2; ++i) s.recordRefund(row)
   assert.throws(() => result('99.00'))
   assert.deepEqual(s.api('web-session', { key: a.key }).state.owned, [])
+})
+
+test('Публичные документы: нет заглушек до подтверждения и нет сеанса, утечки разметки или записи по POST', async (t) => {
+  const empty = await fixture(t)
+  assert.equal((await empty.call('/privacy')).status, 404)
+  assert.doesNotMatch((await empty.call('/shop')).body, /href="\/terms"/)
+  const approved = {
+    WEB_DOCUMENTS: 'confirmed',
+    WEB_PRIVACY_TEXT: 'Документ А <script>1</script>',
+    WEB_TERMS_TEXT: 'Документ Б',
+  }
+  assert.throws(() => site({ ...settings, ...approved, WEB_DOCUMENTS: '' }))
+  assert.throws(() => site({ ...settings, ...approved, WEB_TERMS_TEXT: '  ' }))
+  assert.throws(() => site({ ...settings, ...approved, WEB_PRIVACY_TEXT: 'Черновик документа' }))
+  const { call } = await fixture(t, approved)
+  const shop = (await call('/shop')).body
+  for (const path of ['/privacy', '/terms']) {
+    assert.ok(shop.includes('href="' + path + '"'))
+    const res = await call(path)
+    assert.equal(res.status, 200)
+    assert.equal(res.headers['set-cookie'], undefined)
+    assert.equal(res.headers['cache-control'], 'no-store')
+    assert.match(res.headers['content-security-policy'], /default-src 'none'/)
+    assert.match(res.body, path === '/privacy' ? /Документ А &lt;script&gt;/ : /Документ Б/)
+    assert.equal((await call(path, {})).status, 405)
+  }
 })

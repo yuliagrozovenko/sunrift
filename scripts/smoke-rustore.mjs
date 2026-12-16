@@ -1,7 +1,13 @@
 import { launchBrowser } from './browser.mjs'
 import { unzipSync, strFromU8 } from 'fflate'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
+const tablet = process.argv.includes('--tablet')
+const shots = tablet ? 'promo/rustore/tablet/' : 'promo/rustore/'
+if (tablet) {
+  assert.ok(process.argv.includes('--apk') && process.argv.includes('--screens'))
+  await mkdir(shots, { recursive: true })
+}
 const browser = await launchBrowser()
 const fromApk = process.argv.includes('--apk')
 const screens = process.argv.includes('--screens')
@@ -18,7 +24,12 @@ async function scenario(demo) {
     : fromAsset
   assert.equal(html === fromAsset, true)
   const page = await browser.newPage({
-    viewport: screens && !demo ? { width: 1120, height: 630 } : { width: 800, height: 450 },
+    viewport:
+      screens && !demo
+        ? tablet
+          ? { width: 1280, height: 800 }
+          : { width: 1120, height: 630 }
+        : { width: 800, height: 450 },
     hasTouch: true,
     deviceScaleFactor: 1.6,
     reducedMotion: 'reduce',
@@ -39,7 +50,7 @@ async function scenario(demo) {
     page.evaluate((k) => JSON.parse(localStorage.getItem(k)), 'sunrift_v1:' + mode + ':expedition')
   const back = async () => page.evaluate(() => window.sunriftBack())
   const shot = async (n) => {
-    if (screens && !demo) await page.screenshot({ path: 'promo/rustore/' + n + '.jpg', quality: 92 })
+    if (screens && !demo) await page.screenshot({ path: shots + n + '.jpg', quality: 92 })
   }
   const go = async () => {
     await page.goto(origin)

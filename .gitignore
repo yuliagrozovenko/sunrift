@@ -20,3 +20,7 @@ promo/social/silent.mp4
 *.apk
 *.aab
 *.idsig
+
+promo/social/*-ad.mp4
+/publication/
+__pycache__/

@@ -45,6 +45,26 @@ if (process.argv.includes('--social'))
   )
 if (process.argv.includes('--video'))
   files.push(['gameplay.mp4', 'h264', 1280, 720], ['portrait.mp4', 'h264', 720, 1280])
+if (process.argv.includes('--publication')) {
+  files.push(
+    ['social/developer.png', 'png', 512, 512],
+    ['social/hero-mobile.png', 'png', 1400, 1400],
+    ['social/gameplay-ad.mp4', 'h264', 1280, 720],
+    ['social/portrait-ad.mp4', 'h264', 720, 1280],
+    ['social/silent.mp4', 'h264', 1280, 720]
+  )
+  for (const name of ['01-start.jpg', '02-arena.jpg', '03-campaign.jpg']) {
+    files.push(['rustore/' + name, 'mjpeg', 1792, 1008], ['rustore/tablet/' + name, 'mjpeg', 2048, 1280])
+  }
+  const bytes = await readFile(root + '/social/animated.json')
+  const animation = JSON.parse(bytes)
+  assert.ok(bytes.length <= 24000 && animation.w === 96 && animation.h === 96 && animation.op > animation.ip)
+  assert.ok(
+    animation.layers.length > 0 &&
+      animation.assets.length === 0 &&
+      animation.layers.every((l) => l.ty === 4 && l.shapes.length > 0)
+  )
+}
 const seen = new Set()
 for (const [file, codec, width, height] of files) {
   const name = root + '/' + file
@@ -60,13 +80,33 @@ for (const [file, codec, width, height] of files) {
         +format.duration > 0 &&
         +format.duration <= 28
     )
-    assert.ok(streams.some((s) => s.codec_type === 'audio' && s.codec_name === 'aac'))
+    const silent = file.endsWith('silent.mp4')
+    assert.deepEqual(
+      streams.filter((s) => s.codec_type === 'audio').map((s) => s.codec_name),
+      silent ? [] : ['aac']
+    )
+    const cut = file.endsWith('-ad.mp4')
+    if (process.argv.includes('--publication'))
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-xerror',
+        '-nostdin',
+        '-threads',
+        '2',
+        '-i',
+        name,
+        '-f',
+        'null',
+        '-',
+      ])
     // FFprobe называет полный диапазон 4:2:0 yuvj420p в ряде сборок.
     assert.ok(v.pix_fmt === 'yuv420p' || (v.pix_fmt === 'yuvj420p' && v.color_range === 'pc'))
     assert.equal(v.avg_frame_rate, '24/1')
-    assert.equal(+v.nb_frames, 144)
-    assert.equal(+format.duration, 6)
+    assert.equal(+v.nb_frames, cut ? 120 : 144)
+    assert.ok(Math.abs(+format.duration - (cut ? 5 : 6)) < 0.05)
   }
+  if (file.startsWith('rustore/')) assert.ok(+format.size <= (file.includes('tablet/') ? 5000000 : 3000000))
   const digest = createHash('sha256')
     .update(await readFile(name))
     .digest('hex')

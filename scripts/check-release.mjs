@@ -44,6 +44,16 @@ for (const line of manifest.trim().split(/\r?\n/)) {
   assert.equal(includes('vk-connect'), vk, name + ': VK Bridge')
   assert.equal(includes('web-start'), name === 'site.zip', name + ': external login')
   assert.equal(includes('auth.robokassa.ru'), name === 'site.zip', name + ': Robokassa')
+  assert.equal(html.includes('property="og:image"'), name === 'site.zip', name + ': preview')
+  for (const image of ['snippet.png', 'icon.png', 'favicon.png']) {
+    assert.equal(!!files[image]?.length, name === 'site.zip', name + ': ' + image)
+    if (name === 'site.zip')
+      assert.ok(
+        Buffer.from(files[image]).equals(
+          await readFile((image === 'icon.png' ? 'promo/' : 'promo/social/') + image)
+        )
+      )
+  }
   if (!vk) assert.ok(!includes('VKWebAppShowOrderBox'), name + ': VK order box')
   if (offline) continue
   assert.ok(files['licenses.txt']?.length, name + ' / licenses.txt')

@@ -14,24 +14,29 @@ const modules = {
 }
 await mkdir(out, { recursive: true })
 try {
-  for (const [asset, width, height] of process.argv.includes('--social')
+  for (const [asset, width, height] of process.argv.includes('--publication')
     ? [
-        ['vk-universal', 576, 576],
-        ['vk-catalog', 278, 278],
-        ['vk-small', 150, 150],
-        ['favicon', 32, 32],
-        ['snippet', 1120, 630],
-        ['hero', 1560, 520],
-        ...['maskable', 'sunfire', 'void_crown', 'sunrift_100', 'sunrift_500'].map((name) => [
-          name,
-          512,
-          512,
-        ]),
+        ['developer', 512, 512],
+        ['hero-mobile', 1400, 1400],
       ]
-    : [
-        ['icon', 512, 512],
-        ['cover', 800, 470],
-      ]) {
+    : process.argv.includes('--social')
+      ? [
+          ['vk-universal', 576, 576],
+          ['vk-catalog', 278, 278],
+          ['vk-small', 150, 150],
+          ['favicon', 32, 32],
+          ['snippet', 1120, 630],
+          ['hero', 1560, 520],
+          ...['maskable', 'sunfire', 'void_crown', 'sunrift_100', 'sunrift_500'].map((name) => [
+            name,
+            512,
+            512,
+          ]),
+        ]
+      : [
+          ['icon', 512, 512],
+          ['cover', 800, 470],
+        ]) {
     const page = await browser.newPage({ viewport: { width, height } })
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -225,6 +230,11 @@ try {
             shard.scale.y = cluster ? 2 : 1.55
             scene.add(shard)
           }
+        } else if (asset === 'developer') add('weaver', 0, 0.12, 0, 1.08, -0.16, 0.15)
+        else if (asset === 'hero-mobile') {
+          add('titan', 0, 0.22, 0, 0.78, -0.17, -0.08)
+          add('wing', -1.11, -1.03, 1, 0.43, 0.27, 0.23)
+          add('wing', 1.11, -0.93, 1, 0.39, -0.27, -0.2)
         } else if (icon) add('guard', 0, 0.06, 0, asset === 'maskable' ? 0.78 : 1.06, -0.14, -0.13)
         else {
           add('titan', 0.07, 0.14, 0, 1.04, -0.1, -0.085)
