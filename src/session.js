@@ -610,6 +610,9 @@ export async function session(options) {
   window.addEventListener('pageshow', sync)
   addEventListener('keydown', (e) => {
     audioUnlock(e)
+    // Иначе автоповтор Escape закроет только что открытую паузу
+    // нативным событием cancel. Новое нажатие после отпускания работает.
+    if (e.repeat && e.key === 'Escape' && modal.open) e.preventDefault()
     if (modal.open || !game || e.repeat || holds.size) return
     if (e.key === 'Escape' || e.code === 'KeyP') {
       // Иначе этот же Escape отменит только что открытый диалог в Chromium.

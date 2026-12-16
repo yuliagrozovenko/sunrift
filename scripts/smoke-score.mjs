@@ -93,8 +93,34 @@ try {
         assert.match(await page.textContent('#stage'), new RegExp('Арена 0?' + level))
         await page.evaluate(() => (window.scoreProbe.events = []))
         await press('#go')
-        await page.waitForFunction(() => window.scoreProbe.events.length >= 12)
-        await page.waitForFunction(() => window.scoreEnergy() > 0.001)
+        const start = Date.now()
+        try {
+          await page.waitForFunction(() => window.scoreProbe.events.length >= 12)
+          await page.waitForFunction(() => window.scoreEnergy() > 0.001)
+        } catch (error) {
+          const state = await page
+            .evaluate(() => ({
+              stage: document.querySelector('#stage').textContent,
+              hud: !document.querySelector('#hud').hidden,
+              menu: document.querySelector('#modal').open,
+              visibility: document.visibilityState,
+              focused: document.hasFocus(),
+              locked: Boolean(document.pointerLockElement),
+              audio: window.scoreProbe.contexts.map(({ state, currentTime }) => ({ state, currentTime })),
+              events: window.scoreProbe.events.length,
+              energy: window.scoreEnergy(),
+            }))
+            .catch(() => null)
+          console.error('Score probe failed', {
+            level,
+            i,
+            touch,
+            elapsedMs: Date.now() - start,
+            state,
+            errors,
+          })
+          throw error
+        }
         intros.push(await page.evaluate(() => window.scoreProbe.events.slice(0, 12).map((a) => a[0])))
         assert.deepEqual(intros[i], expected(level))
         if (i === 0) {
