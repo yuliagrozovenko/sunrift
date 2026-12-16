@@ -109,6 +109,9 @@ function focus(on) {
   drag = move = null
   fire = pulse = dash = false
   $('stick').firstChild.style.transform = ''
+  // Уведомление о добровольном выходе может прийти уже после возврата
+  // из журнала. Оно не означает, что игрок снова нажал Escape.
+  locked = false
   if (document.pointerLockElement === canvas) document.exitPointerLock()
 }
 $('go').onclick = start
@@ -116,7 +119,9 @@ const boonButton = $('boon')
 boonButton.onclick = app.guide
 document.addEventListener('pointerlockchange', () => {
   const was = locked
-  locked = document.pointerLockElement === canvas
+  locked = app.active && document.pointerLockElement === canvas
+  // Запрос захвата из предыдущего кадра мог завершиться в открытом меню.
+  if (!app.active && document.pointerLockElement === canvas) document.exitPointerLock()
   if (was && !locked && app.active) app.menu()
 })
 addEventListener('keydown', (e) => {
@@ -312,10 +317,13 @@ function radar(s, glyph) {
 function update() {
   const s = state
   const boss = s.enemies.find((e) => e.type === 'titan')
-  $('boss').hidden = !boss
+  const panel = $('boss')
+  if (panel.hidden !== !boss) panel.hidden = !boss
   if (boss) {
-    $('boss').querySelector('em').style.width = (boss.hp / boss.max) * 100 + '%'
-    $('boss').querySelector('span').textContent = boss.hp * 2 <= boss.max ? 'Ярость титана' : 'Титан'
+    panel.querySelector('em').style.width = (boss.hp / boss.max) * 100 + '%'
+    const title = panel.querySelector('span')
+    const phase = boss.hp * 2 <= boss.max ? 'Ярость титана' : 'Титан'
+    if (title.textContent !== phase) title.textContent = phase
   }
   label('dash', s.dash ? 'Рывок · ' + Math.ceil(s.dash) + ' с' : touch ? 'Рывок' : 'Shift · Рывок')
   $('dash').classList.toggle('charging', !!s.dash)

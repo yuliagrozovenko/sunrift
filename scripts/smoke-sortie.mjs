@@ -244,8 +244,11 @@ async function exercise(kit, touch) {
     await press(kit)
     await page.waitForSelector('#hud')
     if (touch) {
-      await page.keyboard.press('Escape')
-      assert.equal(await page.isVisible('#modal'), true)
+      for (let i = 0; i < 3; i++) {
+        await page.keyboard.down('Escape')
+        assert.equal(await page.isVisible('#modal'), true, 'Holding Escape must not resume a sortie')
+      }
+      await page.keyboard.up('Escape')
       assert.match(await page.textContent('#modal-heading'), /Вылазка · 1\/3/)
       await page.keyboard.press('Escape')
       assert.equal(await page.isVisible('#modal'), false)

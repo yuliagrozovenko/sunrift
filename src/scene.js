@@ -203,7 +203,14 @@ export async function scene(canvas, colors) {
     shock = -10
   const forks = []
   world.add(ray, blast)
+  // При отключённом движении заставка неподвижна. Запоминаем только
+  // последний кадр заставки, но не кадры боя и не состояние симуляции.
+  let stillTitle = null
+  canvas.addEventListener('webglcontextrestored', () => {
+    stillTitle = null
+  })
   function resize() {
+    stillTitle = null
     const w = Math.max(1, canvas.clientWidth),
       h = Math.max(1, canvas.clientHeight)
     renderer.setPixelRatio(Math.min(1.7, devicePixelRatio, Math.sqrt(1650000 / (w * h))))
@@ -218,6 +225,7 @@ export async function scene(canvas, colors) {
   new ResizeObserver(resize).observe(canvas)
   resize()
   function reset(s) {
+    stillTitle = null
     for (const p of sparks) p.visible = false
     shock = rayTime = -10
     for (const fork of forks) fork.visible = false
@@ -392,6 +400,10 @@ export async function scene(canvas, colors) {
     const h = s.hero
     // Убираем декоративное движение, не меняя траектории и геометрию симуляции.
     const still = reduced.matches
+    if (ready && still) {
+      if (stillTitle?.skin === skin && stillTitle?.effect === effect) return
+      stillTitle = { skin, effect }
+    } else stillTitle = null
     const anim = still ? 0 : t
     const bob = Math.sin(anim * 7) * 0.036
     camera.position.set(h.x, 1.7 + bob, h.z)

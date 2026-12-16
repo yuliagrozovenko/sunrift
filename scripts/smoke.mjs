@@ -454,6 +454,24 @@ try {
   await campaign.click('#menu')
   await campaign.click(act('map'))
   assert.equal(await campaign.locator('.levels button:enabled').count(), 16)
+  for (const width of [320, 228]) {
+    // Такую же свободную ширину оставляют боковые панели VK/ОК.
+    await campaign.setViewportSize({ width, height: 320 })
+    const targets = await campaign.evaluate(() => {
+      const dialog = document.getElementById('modal')
+      const controls = dialog.querySelectorAll('.pages button, .levels button, #chapterJump')
+      return [
+        dialog.scrollWidth <= dialog.clientWidth + 1,
+        controls.length,
+        [...controls].every((el) => {
+          const box = el.getBoundingClientRect()
+          return box.width >= 44 && box.height >= 44 && el.scrollWidth <= el.clientWidth + 1
+        }),
+      ]
+    })
+    assert.deepEqual(targets, [true, 19, true], 'Map control size at width ' + width)
+  }
+  await campaign.setViewportSize({ width: 320, height: 320 })
   await campaign.selectOption('#chapterJump', '26')
   assert.equal(await campaign.locator('#chapterJump option').count(), 27)
   assert.equal(await campaign.locator('.chapterRange').textContent(), 'Арены 481–500')

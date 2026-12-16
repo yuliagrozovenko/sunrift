@@ -121,24 +121,14 @@
       font-size: 10px;
     }
     #stick {
-      width: 72px;
+      width: 64px;
     }
-    #note {
-      left: calc(3% + 90px);
-      right: calc(3% + 90px);
-      font-size: 11px;
+    h1 {
+      font-size: min(9cqw, clamp(15px, calc(32cqh - 46px), 9vh));
     }
   }
-  @container (height < 230px) {
-    #note {
-      top: calc(var(--hud-row) - 8px);
-      font-size: 11px;
-    }
-    #compass {
-      gap: 0;
-    }
-  }
-  @container (height < 216px) and (width > 460px) {
+
+  @container (height < 216px) and (width > 320px) {
     #note {
       right: calc(3% + 140px);
     }
@@ -150,6 +140,216 @@
     #boon {
       grid-column: 1;
       grid-row: 1;
+    }
+  }
+
+  /* Учитываем ширину именно игровой области: рамка может занять обе стороны. */
+  @container (width <= 460px) {
+    header {
+      gap: 5px;
+      font-size: clamp(10px, 4cqw, 14px);
+      letter-spacing: normal;
+    }
+    header small {
+      font-size: clamp(9px, 2.5cqw, 11px);
+      letter-spacing: normal;
+      margin-bottom: 4px;
+    }
+    #menu {
+      flex: 0 0 44px;
+    }
+  }
+  @container (width < 300px) and (height >= 330px) {
+    h1 {
+      font-size: min(9cqw, 9vh);
+      top: max(21%, calc(var(--hud-top) + 72px));
+    }
+    .touch #dash,
+    .touch #pulse {
+      font-size: 11px;
+      padding: 6px;
+      right: 3%;
+    }
+    .touch #dash {
+      min-width: 76px;
+    }
+    #stick {
+      width: 90px;
+    }
+    .touch #power {
+      bottom: calc(var(--vk-edge) + 99px);
+    }
+  }
+  @container (height < 230px) {
+    #compass {
+      gap: 0;
+    }
+    #note {
+      top: calc(var(--hud-row) - 6px);
+      font-size: 10px;
+    }
+    #boss {
+      font-size: 10px;
+    }
+    #boss i {
+      margin-top: 2px;
+      height: 6px;
+    }
+    #stick {
+      width: 64px;
+    }
+    .touch #dash {
+      bottom: calc(var(--vk-edge) + 50px);
+    }
+    #boon::after {
+      top: auto;
+      bottom: 0;
+      transform: none;
+    }
+  }
+  @container (height < 330px) and (width < 300px) {
+    .touch #pulse span {
+      display: none;
+    }
+    .touch #pulse {
+      min-width: 60px;
+      justify-content: center;
+    }
+    .touch #dash,
+    .touch #pulse {
+      padding: 2px;
+      font-size: 10px;
+      right: 3%;
+    }
+    .touch #power {
+      left: 49%;
+      font-size: 10px;
+      letter-spacing: normal;
+      padding: 2px;
+    }
+  }
+  @container (width < 300px) and (height < 550px) {
+    .touch #life i {
+      display: none;
+    }
+    #note {
+      width: auto;
+      overflow-wrap: anywhere;
+      left: calc(3% + 80px);
+      right: calc(3% + 84px);
+      font-size: 9px;
+      top: calc(var(--hud-row) - 4px);
+    }
+    #boss {
+      width: 78px;
+      font-size: 9px;
+    }
+  }
+  @container (height < 216px) and (width > 320px) and (width <= 460px) {
+    #note {
+      left: calc(3% + 126px);
+      right: calc(3% + 138px);
+    }
+  }
+  @container (width > 460px) and (width <= 840px) {
+    #boss {
+      top: calc(var(--hud-row) + 40px);
+      left: 3%;
+      width: 124px;
+      transform: none;
+      font-size: 12px;
+    }
+    #boss i {
+      width: 100%;
+    }
+  }
+  @container (width > 840px) and (height > 500px) {
+    h1 {
+      top: max(13%, calc(var(--hud-top) + 52px + 0.4em));
+    }
+  }
+  @container (width >= 300px) and (height >= 230px) and (height < 480px) {
+    #note {
+      width: auto;
+      left: calc(3% + 127px);
+      right: calc(3% + 94px);
+      top: var(--hud-row);
+      font-size: clamp(10px, 2.4cqw, 17px);
+    }
+  }
+  @container (width < 520px) and (height >= 330px) and (height < 540px) {
+    h1 {
+      top: calc(var(--hud-top) + 74px);
+      font-size: min(9cqw, 9vh);
+    }
+  }
+  @container (width < 400px) and (height >= 330px) {
+    .touch #dash {
+      right: 3%;
+      padding-inline: 6px;
+      font-size: 11px;
+    }
+    .touch #power {
+      left: 5%;
+      transform: none;
+      bottom: calc(var(--vk-edge) + clamp(102px, 24vmin, 144px) + 8px);
+      font-size: 11px;
+      padding: 4px;
+    }
+  }
+  @container (width >460px) and (height < 230px) {
+    #note {
+      left: calc(3% + 162px);
+      right: calc(3% + 140px);
+      width: auto;
+    }
+  }
+  /* Если между панелями осталось меньше 200 px, переносим предупреждение под прицел. */
+  @container (height < 200px) and (width <= 460px) {
+    #controls {
+      margin: 8px 10px 0;
+      font-size: 11px;
+    }
+    #note {
+      top: auto;
+      bottom: calc(var(--vk-edge) + 32px);
+      left: calc(3% + 73px);
+      right: calc(3% + 73px);
+    }
+    .touch #dash {
+      bottom: calc(var(--vk-edge) + 48px);
+    }
+    #radar {
+      width: 30px;
+    }
+    #boon {
+      padding: 2px 6px;
+    }
+  }
+  @container (width >= 300px) and (width <= 460px) and (height < 216px) {
+    #note {
+      top: auto;
+      bottom: calc(var(--vk-edge) + 32px);
+      left: calc(3% + 80px);
+      right: calc(3% + 108px);
+    }
+  }
+  @container (height < 185px) and (width > 320px) {
+    .touch #dash {
+      bottom: var(--vk-edge);
+      right: calc(6% + 98px);
+      height: 48px;
+    }
+    .touch #power {
+      left: 31%;
+      padding: 2px;
+      letter-spacing: normal;
+    }
+    #radar {
+      width: 42px;
+    }
+    #note {
+      bottom: calc(var(--vk-edge) + 52px);
     }
   }
 }

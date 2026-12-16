@@ -343,6 +343,28 @@ dialog .guide-back {
     padding: 5px;
   }
 }
+/* В узком окне стрелки остаются пригодными для касания. */
+dialog:has(#chapterJump) {
+  container-type: inline-size;
+}
+.pages button {
+  flex: 0 0 44px;
+}
+@container (width < 240px) {
+  .pages {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pages button {
+    width: 100%;
+  }
+  #chapterJump {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .levels {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 #chapterJump {
   min-width: 0;
   width: 100%;
@@ -601,7 +623,7 @@ dialog .guide-back {
   }
 }
 /* В невысоком квадратном окне под радаром уже находится прицел. */
-@media (orientation: landscape) and (max-width: 840px), (orientation: portrait) and (max-height: 430px) {
+@media (orientation: landscape) and (max-width: 840px), (orientation: portrait) and (max-height: 560px) {
   #note {
     top: calc(var(--hud-row) + 8px);
     left: calc(3% + 136px);
@@ -614,7 +636,7 @@ dialog .guide-back {
     width: 44px;
   }
 }
-@media (max-width: 460px) and (max-height: 430px) {
+@media (max-width: 460px) and (max-height: 560px) {
   #note {
     left: calc(3% + 130px);
     right: calc(3% + 94px);
@@ -633,6 +655,26 @@ dialog .guide-back {
   }
   .touch #dash {
     bottom: calc(max(6%, var(--inset-bottom, 0px), env(safe-area-inset-bottom)) + 56px);
+  }
+}
+
+/* При узком окне с клавиатурой бонус располагается над здоровьем. */
+@media (max-width: 600px) {
+  #game:not(.touch) #life {
+    font-size: 21px;
+    padding: 6px;
+    gap: 5px;
+  }
+  #game:not(.touch) #pulse {
+    font-size: 14px;
+    padding: 4px 9px;
+  }
+  #game:not(.touch) #power {
+    bottom: calc(5% + 58px);
+    left: 3%;
+    transform: none;
+    padding: 5px 8px;
+    font-size: 12px;
   }
 }
 
