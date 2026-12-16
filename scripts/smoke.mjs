@@ -526,6 +526,7 @@ try {
     ['vk', 'vk'],
     ['vk', 'ok'],
     ['yandex-ads', 'ya'],
+    ['yandex-restore', 'ya'],
     ['yandex', 'ya'],
   ]) {
     const p = await open(mode, { client, viewport: { width: 672, height: 384 } })
@@ -567,6 +568,8 @@ try {
     } else {
       assert.deepEqual(await p.evaluate(() => window.languageReads), [[0, '']])
       assert.equal(await p.getAttribute('html', 'lang'), 'ru')
+      assert.ok(await p.evaluate(() => !window.calls.includes('payments')))
+      if (mode === 'yandex-restore') await p.evaluate(() => (localStorage.owned = 'yes'))
       await click('login')
       await p.waitForSelector('dialog', { state: 'hidden' })
       await p.click('#menu')
@@ -582,7 +585,7 @@ try {
       await p.waitForFunction(() => window.account?.sunrift_v1_x?.credits === 40)
       const calls = await p.evaluate(() => window.calls)
       assert.ok(calls.includes('ready'))
-      assert.equal(calls.includes('payments'), mode === 'yandex')
+      assert.equal(calls.includes('payments'), mode !== 'yandex-ads')
     }
     await p.waitForFunction(() => document.querySelector('dialog p')?.textContent.startsWith('40 '))
     if (mode === 'yandex') {
@@ -593,6 +596,10 @@ try {
       await p.click('#menu')
       await click('shop')
       assert.match(await p.textContent(act(4)), /Выбрано/)
+    } else if (mode === 'yandex-restore') {
+      assert.equal(await p.locator('#price,[data-cost]').count(), 0)
+      await click('restore')
+      assert.match(await p.textContent(act(4)), /Выбрать/)
     } else assert.equal(await p.locator(act(4)).count(), 0)
     await p.close()
     console.log(mode, client, 'mock platform OK')

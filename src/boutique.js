@@ -8,7 +8,10 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
         const mail = document.getElementById('receipt-mail')
         if (!mail?.checkValidity() || !document.getElementById('receipt-consent')?.checked)
           return 'Укажите почту для чека и подтвердите отправку'
-        details = { email: mail.value, consent: true }
+        const recoverySaved = document.getElementById('recovery-saved')?.checked === true
+        if (!p.linked?.length && !recoverySaved)
+          return 'Сначала сохраните личный код или привяжите способ входа'
+        details = { email: mail.value, consent: true, recoverySaved }
       }
       p.changed = false
       const ok = await p.buy(id, details)
@@ -27,41 +30,12 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
     })
   const primary = () => buy(PRODUCT)
   let body = ''
-  if (p.web) {
-    if (p.code) {
-      actions.reveal = () => {
-        const el = document.getElementById('my-code')
-        el.hidden = !el.hidden
-        el.value = el.hidden ? '' : p.code
-        if (!el.hidden) el.select()
-      }
-      actions.logout = p.logout
-      body +=
-        button('reveal', 'Личный код сайта', 'blue') +
-        '<input id="my-code" aria-label="Личный код" readonly hidden><small>Код открывает доступ ко всему профилю. Сохраните его перед выходом и никому не сообщайте.</small>' +
-        button('logout', 'Выйти из профиля', 'blue')
-    } else {
-      actions.create = () =>
-        run(async () => {
-          await p.signIn()
-          return 'Профиль создан'
-        })
-      actions.enter = () =>
-        run(async () => {
-          const code = document.getElementById('enter-code').value.trim()
-          if (!code) return 'Введите код'
-          await p.signIn(code)
-          return 'Профиль загружен'
-        })
-      body +=
-        '<small>Отдельный профиль сайта для покупок и синхронизации между устройствами. Гостевой прогресс останется на устройстве.</small>' +
-        button('create', 'Создать профиль сайта', 'blue') +
-        '<input type="password" id="enter-code" autocomplete="off" placeholder="Личный код сайта" aria-label="Личный код сайта">' +
-        button('enter', 'Загрузить профиль', 'blue')
-    }
-  }
+  if (p.web) body += p.webProfile(p, actions, button, run, save)
   if (p.test) body += '<strong>Тестовый магазин</strong>'
   if (Object.keys(p.offers || {}).length) body += '<small>Все уровни можно пройти без покупок.</small>'
+  if (p.web && Object.keys(p.offers || {}).length && !p.linked?.length)
+    body +=
+      '<label><input id="recovery-saved" type="checkbox"> Я сохранил личный код. Он нужен для восстановления покупки на другом устройстве.</label>'
   if (p.web && Object.keys(p.offers || {}).length)
     body +=
       '<label>Эл. почта для чека<input id="receipt-mail" type="email" required maxlength="254"></label><label><input id="receipt-consent" type="checkbox"> Разрешаю передать почту Робокассе для чека</label>'
@@ -118,7 +92,17 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
     body += button('restore', 'Восстановить покупки', 'blue')
   }
   if (p.login && p.restore) body += '<small>Для покупок войдите с Яндекс ID через меню.</small>'
-  if (p.pending) {
+  if (p.canFinishCredit && p.finishCredit) {
+    actions.finishCredit = () =>
+      run(async () =>
+        (await p.finishCredit())
+          ? 'Сверка завершена. Новый заказ не создавался.'
+          : 'Подтверждения пока нет. Проверьте покупки позже.'
+      )
+    body +=
+      '<small>Начисление в запас сохранено. Завершите проверку, если видите полученные осколки. Это не оплата.</small>' +
+      button('finishCredit', 'Завершить сверку', 'blue')
+  } else if (p.pending) {
     if (p.orderStatus === 'credited') body += '<small>Валюта зачислена. Ждём подтверждения площадки.</small>'
     body +=
       '<small role="status">Проверка не завершена. Нажмите «Восстановить покупки» перед новой оплатой.</small>'

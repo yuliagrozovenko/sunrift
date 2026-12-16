@@ -7,6 +7,9 @@ export function site(env) {
   const scope = env.RK_MODE || 'off',
     test = scope === 'test'
   check(['test', 'live', 'off'].includes(scope))
+  const seller = env.WEB_SELLER?.trim(),
+    contact = env.WEB_SUPPORT?.trim(),
+    documents = env.WEB_DOCUMENTS === 'confirmed'
   const login = env.RK_LOGIN || 'site'
   const first = env[test ? 'RK_TEST_PASSWORD1' : 'RK_LIVE_PASSWORD1']
   const second = env[test ? 'RK_TEST_PASSWORD2' : 'RK_LIVE_PASSWORD2']
@@ -25,13 +28,25 @@ export function site(env) {
     else
       check(
         env.RK_RECEIPTS_CONFIRMED === 'yes' &&
+          seller &&
+          contact &&
+          documents &&
           ![env.RK_TEST_PASSWORD1, env.RK_TEST_PASSWORD2].some((x) => x === first || x === second)
       )
   }
+  const paused = env.RK_PAUSE_SALES === '1'
   return {
+    public: {
+      seller,
+      contact,
+      prices: scope === 'live' ? prices : {},
+      documents,
+      scope,
+      accepting: !paused && scope === 'live',
+    },
     scope: test ? 'test' : 'live',
     login,
-    offers: (uid) => (test && uid !== env.RK_TEST_PROFILE ? {} : prices),
+    offers: (uid) => (paused || (test && uid !== env.RK_TEST_PROFILE) ? {} : prices),
     validate(body) {
       check(
         body.consent === true &&
@@ -71,7 +86,7 @@ export function site(env) {
       check(
         p.InvId === row.invoice &&
           /^[1-9]\d{0,5}(\.0{1,6})?$/.test(p.OutSum) &&
-          Number(p.OutSum) === row.price
+          p.OutSum.split('.')[0] === String(row.price)
       )
       check(p.IsTest === undefined || p.IsTest === (test ? '1' : '0'))
       check(

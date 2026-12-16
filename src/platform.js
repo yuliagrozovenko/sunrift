@@ -118,6 +118,7 @@ export async function yandex(window, paid, pause) {
     platform.write = (state) => current.setData({ [journeyKey]: state }, true)
   }
   async function store() {
+    if (!platform.authorized || !player || !platform.write || typeof player.setData !== 'function') return
     const payments = await limit(sdk.getPayments({ signed: false }))
     await connectYandexStore(platform, payments, player, journeyKey, limit, key)
   }
@@ -160,14 +161,30 @@ export async function vk(bridge, query, pause) {
     throw error
   }
   let launch = {}
-  if (!query.get('vk_user_id') || (!query.get('sign') && import.meta.env?.MODE === 'vk-paid')) {
+  const dedicatedOK = import.meta.env?.MODE === 'ok' || import.meta.env?.MODE === 'ok-paid'
+  const signedHost =
+    dedicatedOK || import.meta.env?.MODE === 'vk-paid' || import.meta.env?.MODE === 'vk-cloud'
+  const complete = (params) =>
+    [
+      'sign',
+      'vk_user_id',
+      'vk_app_id',
+      'vk_ts',
+      ...(dedicatedOK ? ['vk_client', 'vk_ok_user_id', 'vk_ok_app_id'] : []),
+    ].every((key) => params.get(key) && params.getAll(key).length === 1)
+  if (!query.get('vk_user_id') || (signedHost && !complete(query))) {
     try {
       launch = await limit(bridge.send('VKWebAppGetLaunchParams'), 1500)
     } catch {
       /* older clients */
     }
   }
-  if (launch.sign && !query.get('sign')) query = new URLSearchParams(launch)
+  // Нельзя составлять один подписанный запуск из фрагментов URL и Bridge.
+  if (signedHost && !complete(query)) {
+    const recovered = new URLSearchParams(launch)
+    if (!complete(recovered)) return { ...basic(), identity: 'social-offline', progressUnavailable: true }
+    query = recovered
+  } else if (!signedHost && launch.sign && !query.get('sign')) query = new URLSearchParams(launch)
   const client = query.get('vk_client') || launch.vk_client || 'vk'
   const uid = String(query.get('vk_user_id') || launch.vk_user_id || '')
   const ok =
@@ -202,23 +219,44 @@ export async function vk(bridge, query, pause) {
     if (!(await limit(bridge.send('VKWebAppCheckNativeAds', args)))?.result) return
     platform.ad = async () => (await bridge.send('VKWebAppShowNativeAds', args))?.result === true
   }
-  await Promise.allSettled([cloud().catch(() => (platform.progressUnavailable = true)), ads()])
-  if (import.meta.env?.MODE === 'vk-paid' && query.has('sign')) {
+  if (!signedHost)
+    await Promise.allSettled([cloud().catch(() => (platform.progressUnavailable = true)), ads()])
+  else {
+    // Серверная версия привязана к своей сети. Нет подписи — нет связи с облаком или кассой.
+    if (!query.get('sign') || dedicatedOK !== ok || client !== (ok ? 'ok' : 'vk'))
+      return { ...basic(), identity: 'social-offline', progressUnavailable: true }
+    await ads().catch(() => {})
+
     const { host } = await import('./host.js')
     // A failed signed session must not overwrite the platform or another environment.
     platform.write = null
     try {
       await host(platform, bridge, query, readSave)
+      // Подписанный ВК: миграция старого Bridge-профиля только в пустой сервер той же сети, не в тестовый аккаунт.
+      if (!dedicatedOK && platform.server && platform.revision === 0 && !platform.test) {
+        const legacy = (await limit(bridge.send('VKWebAppStorageGet', { keys: [key, journeyKey] }))).keys
+        const current = legacy.find((k) => k.key === journeyKey)?.value
+        const copy = current ? loadJourney(current) : readSave(legacy.find((k) => k.key === key)?.value)
+        if (copy) {
+          await platform.write(copy)
+          platform.remote = copy
+        }
+      }
       platform.progressUnavailable = false
     } catch {
-      platform.identity += '_offline'
-      platform.remote = null
+      return { ...basic(), identity: 'social-offline', progressUnavailable: true }
     }
   }
   return platform
 }
 
 export async function connect(pause) {
+  if (
+    import.meta.env.MODE === 'site' &&
+    (window.top !== window.self ||
+      [...new URLSearchParams(location.search).keys()].some((k) => k === 'sign' || k.startsWith('vk_')))
+  )
+    return { ...basic(), identity: 'site-isolated' }
   if (import.meta.env.MODE === 'site' && window.top === window.self) {
     const p = basic()
     const { host } = await import('./host.js')
@@ -230,10 +268,20 @@ export async function connect(pause) {
     return p
   }
   try {
-    if (import.meta.env.MODE === 'yandex' || import.meta.env.MODE === 'yandex-ads') {
-      return await yandex(window, import.meta.env.MODE === 'yandex', pause)
+    if (
+      import.meta.env.MODE === 'yandex' ||
+      import.meta.env.MODE === 'yandex-ads' ||
+      import.meta.env.MODE === 'yandex-restore'
+    ) {
+      return await yandex(window, import.meta.env.MODE !== 'yandex-ads', pause)
     }
-    if (import.meta.env.MODE === 'vk' || import.meta.env.MODE === 'vk-paid') {
+    if (
+      import.meta.env.MODE === 'vk' ||
+      import.meta.env.MODE === 'vk-paid' ||
+      import.meta.env.MODE === 'vk-cloud' ||
+      import.meta.env.MODE === 'ok' ||
+      import.meta.env.MODE === 'ok-paid'
+    ) {
       const [{ default: bridge }] = await Promise.all([
         import('@vkontakte/vk-bridge'),
         import('./vk-insets.css'),
@@ -241,7 +289,8 @@ export async function connect(pause) {
       return await vk(bridge, new URLSearchParams(location.search), pause)
     }
   } catch (e) {
-    console.warn('Игра запущена локально. Платформа недоступна.', e)
+    console.warn('Игра запущена локально. Платформа недоступна.')
+    return { ...basic(), identity: 'offline_' + import.meta.env.MODE, progressUnavailable: true }
   }
   return basic()
 }

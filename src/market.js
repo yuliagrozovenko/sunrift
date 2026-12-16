@@ -10,7 +10,7 @@ export function applyStore(p, owned, products) {
 }
 export function lockMarket(p) {
   let pending = false
-  for (const name of ['buy', 'restore', 'withdraw']) {
+  for (const name of ['buy', 'restore', 'withdraw', 'finishCredit']) {
     const fn = p[name]
     if (!fn) continue
     p[name] = async (...args) => {
@@ -118,6 +118,7 @@ export async function connectYandexStore(
     // Пока права и резерв не сверены, сбой сети не должен разрешать повторную оплату.
     p.pending = true
     p.reserveVerified = false
+    p.canFinishCredit = false
     const list = await limit(payments.getPurchases())
     if (!Array.isArray(list) || list.some((x) => typeof x?.productID !== 'string' || !x.productID))
       throw Error('Invalid purchases')
@@ -154,9 +155,23 @@ export async function connectYandexStore(
       const credited = order?.credit && w.seen.includes(order.credit)
       p.orderStatus = !order ? null : credited ? 'credited' : 'waiting'
       p.reserveVerified = !unsettled && (!order?.credit || !!credited)
+      // Пустой ответ сам по себе ничего не подтверждает. Для уже доставленного расходуемого
+      // товара возможна отдельная сверка по сохранённой паре чека и записи кошелька.
+      p.canFinishCredit = !!(
+        credited &&
+        !unsettled &&
+        catalog[order.id].amount &&
+        !list.some((row) => row.developerPayload === order.request || row.productID === order.id)
+      )
     }
     p.pending = unsettled || !!order
-    if (!p.authorized || !player || typeof payments.purchase !== 'function') return !p.pending
+    if (
+      import.meta.env?.MODE === 'yandex-restore' ||
+      !p.authorized ||
+      !player ||
+      typeof payments.purchase !== 'function'
+    )
+      return !p.pending
     const products = await limit(payments.getCatalog())
     // Снимок цены не должен меняться вместе с объектом каталога SDK.
     const offers = products
@@ -179,50 +194,73 @@ export async function connectYandexStore(
     return !p.pending
   }
   p.restore = restore
-  p.buy = async (id = PRODUCT) => {
-    const offer = p.offers?.[id]
-    if (!ids.includes(id) || !p.authorized || !offer || p.pending) return false
-    p.changed = false
-    // За время показа витрины товар могли купить на другом устройстве или переоценить.
-    if (!(await restore())) return false
-    const current = p.offers[id]
-    if (!current) return (id === PRODUCT && p.premium) || (id === EFFECT && p.effect)
-    if (['price', 'priceCurrencyCode', 'priceValue'].some((key) => offer[key] !== current[key])) {
-      p.changed = true
+  p.finishCredit = async () => {
+    if (!p.canFinishCredit || !p.authorized || !order?.credit || !player) return false
+    const wanted = { ...order }
+    p.canFinishCredit = false
+    // Не доверяем устаревшей вкладке: вновь читаем зафиксированный заказ и исходный отпечаток.
+    const data = await limit(player.getData([orderKey, walletKey]))
+    const saved = data[orderKey]
+    if (
+      saved?.request !== wanted.request ||
+      saved.id !== wanted.id ||
+      saved.credit !== wanted.credit ||
+      !data[walletKey]?.seen?.includes(wanted.credit)
+    )
       return false
-    }
-    p.pending = true
-    p.reserveVerified = false
-    try {
-      const request = crypto.randomUUID()
-      const intent = { id, request }
-      // До ответа setData окно не открываем. Не храним в профиле платёжный токен.
-      await limit(player.setData({ [orderKey]: intent }, true))
-      order = intent
-      p.orderStatus = 'waiting'
-      const receipt = await payments.purchase({ id, developerPayload: request })
-      if (
-        receipt?.productID !== id ||
-        (receipt.developerPayload != null && receipt.developerPayload !== request)
-      )
-        return false
-      if (catalog[id].amount) await collect(receipt, true)
-      else {
-        if (id === PRODUCT) {
-          p.premium = p.golden = true
-          p.product = null
-        }
-        if (id === EFFECT) p.effect = true
-        delete p.offers[id]
-      }
-      await clearOrder()
-    } catch {
-      // Отмена и потерянный ответ могут выглядеть одинаково. Нужна явная сверка, не новый заказ.
+    if (await restore()) return true
+    if (!p.canFinishCredit || order?.request !== wanted.request || order.credit !== wanted.credit)
       return false
-    }
+    await clearOrder()
+    p.canFinishCredit = false
     p.pending = false
     return true
   }
+  if (import.meta.env?.MODE !== 'yandex-restore')
+    p.buy = async (id = PRODUCT) => {
+      const offer = p.offers?.[id]
+      if (!ids.includes(id) || !p.authorized || !offer || p.pending) return false
+      p.changed = false
+      // За время показа витрины товар могли купить на другом устройстве или переоценить.
+      if (!(await restore())) return false
+      const current = p.offers[id]
+      if (!current) return (id === PRODUCT && p.premium) || (id === EFFECT && p.effect)
+      if (['price', 'priceCurrencyCode', 'priceValue'].some((key) => offer[key] !== current[key])) {
+        p.changed = true
+        return false
+      }
+      p.pending = true
+      p.reserveVerified = false
+      try {
+        const request = crypto.randomUUID()
+        const intent = { id, request }
+        // До ответа setData окно не открываем. Не храним в профиле платёжный токен.
+        await limit(player.setData({ [orderKey]: intent }, true))
+        order = intent
+        p.orderStatus = 'waiting'
+        const receipt = await payments.purchase({ id, developerPayload: request })
+        if (
+          receipt?.productID !== id ||
+          (receipt.developerPayload != null && receipt.developerPayload !== request)
+        )
+          return false
+        if (catalog[id].amount) await collect(receipt, true)
+        else {
+          if (id === PRODUCT) {
+            p.premium = p.golden = true
+            p.product = null
+          }
+          if (id === EFFECT) p.effect = true
+          delete p.offers[id]
+        }
+        await clearOrder()
+      } catch {
+        // Отмена и потерянный ответ могут выглядеть одинаково. Нужна явная сверка, не новый заказ.
+        return false
+      }
+      p.pending = false
+      return true
+    }
   p.withdraw = async (state) => {
     if (!p.authorized || !player || !p.write || (p.pending && !p.reserveVerified)) return false
     const w = await wallet()

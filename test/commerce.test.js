@@ -573,7 +573,14 @@ test('website profile and Robokassa require a signed Result, not a return from t
   const first = s.api('web-session', { create: true })
   settings.RK_TEST_PROFILE = digest(first.key)
   const { token } = s.api('web-session', { key: first.key })
-  const details = { sku: PRODUCT, price: 99, email: 'test@example.invalid', consent: true }
+  const details = {
+    sku: PRODUCT,
+    price: 99,
+    email: 'test@example.invalid',
+    recoverySaved: true,
+    consent: true,
+  }
+  assert.throws(() => s.api('checkout', { ...details, recoverySaved: false }, token))
   assert.throws(() => s.api('checkout', { ...details, consent: false }, token))
   const { form } = s.api('checkout', details, token)
   const { InvId, Shp_order } = form
@@ -588,4 +595,93 @@ test('website profile and Robokassa require a signed Result, not a return from t
   assert.equal(s.webResult(p), 'OK' + InvId)
   assert.deepEqual(s.api('web-session', { key: first.key }).state.owned, [PRODUCT])
   assert.deepEqual(enter().state.owned, [])
+})
+
+test('ОК: пауза сохраняет выдачу старого заказа и не разрешает новый, смена плательщика отклоняется', (t) => {
+  const cfg = { ...env }
+  const { s, ok, enter } = setup(t, cfg)
+  const { item } = s.api('checkout', { sku: ids[2], price: 21 }, ok.token)
+  s.vkCallback(okQuote(item))
+  cfg.VK_PAUSE_SALES = '1'
+  assert.equal(s.okCallback(okNotice(item)), true)
+  const other = new URLSearchParams(launch('ok'))
+  other.delete('sign')
+  other.set('vk_ok_user_id', '99')
+  const test = other.toString()
+  assert.throws(
+    () =>
+      s.api('session', {
+        launch: test + '&sign=' + createHmac('sha256', env.VK_SECRET).update(test).digest('base64url'),
+      }),
+    { status: 401 }
+  )
+  assert.equal(enter('ok').state.reserve, 100)
+  for (let i = 0; i < 2; i++)
+    s.recordRefund({
+      network: 'ok',
+      scope: 'test',
+      merchant: env.OK_APP_ID,
+      item,
+      transactionId: okNotice(item).transaction_id,
+      price: 21,
+      sku: ids[2],
+    })
+  assert.equal(enter('ok').state.reserve, 0)
+  assert.throws(() => s.okCallback(okNotice(item)))
+  assert.equal(enter('ok').state.reserve, 0)
+  assert.deepEqual(enter('ok').state.prices, {})
+  assert.throws(() => s.api('checkout', { sku: ids[2], price: 21 }, ok.token))
+})
+
+test('Яндекс: кредит уже доставлен, ответ consume или очистки потерян, сверка не создаёт новую покупку', async () => {
+  for (const where of ['consume', 'clear']) {
+    const { client, data, pay, player, calls, connect, receipts } = yandexFixture()
+    const { consumePurchase } = pay
+    const { setData } = player
+    let stale
+    pay.consumePurchase = async (token) => {
+      stale = structuredClone(receipts[0])
+      await consumePurchase(token)
+      if (where === 'consume') throw Error('offline')
+    }
+    player.setData = async (update, flush) => {
+      if (where === 'clear' && update.s_order === null) throw Error('offline')
+      return setData(update, flush)
+    }
+    await connect()
+    assert.equal(await client.buy(ids[2]), false)
+    Object.assign(player, { setData })
+    Object.assign(pay, { consumePurchase })
+    const reopened = { authorized: true, write() {} }
+    await connect(reopened)
+    assert.equal(reopened.pending, true)
+    assert.equal(reopened.canFinishCredit, true)
+    const good = structuredClone(data)
+    data.s_reserve.seen = []
+    assert.equal(await reopened.finishCredit(), false)
+    Object.assign(data, good)
+    assert.equal(await reopened.restore(), false)
+    assert.deepEqual(await Promise.all([reopened.finishCredit(), reopened.finishCredit()]), [true, false])
+    assert.equal(data.s_order, null)
+    assert.equal(reopened.pending, false)
+    assert.deepEqual(calls, [ids[2]])
+    receipts.push(stale)
+    assert.equal(await reopened.restore(), true)
+    assert.equal(reopened.reserve, 100)
+    assert.equal(receipts.length, 0)
+    assert.equal(await reopened.withdraw(fresh()), true)
+    assert.equal(await reopened.withdraw(fresh()), false)
+  }
+})
+test('Яндекс: пустого списка без подтверждённого начисления недостаточно для ручной сверки', async () => {
+  const { client, pay, data, connect } = yandexFixture()
+  pay.purchase = async () => {
+    throw Error('lost')
+  }
+  await connect()
+  assert.equal(await client.buy(ids[2]), false)
+  assert.equal(await client.restore(), false)
+  assert.equal(await client.finishCredit(), false)
+  assert.ok(data.s_order.request)
+  assert.equal(client.pending, true)
 })

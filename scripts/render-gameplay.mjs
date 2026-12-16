@@ -9,6 +9,8 @@ import { fresh } from '../src/campaign.js'
 // Учебный профиль открывает нужную арену, управление идёт через обычные клавиши.
 const out = process.env.PROMO_DIR || 'promo'
 const video = process.argv.includes('--video')
+const social = process.argv.includes('--social')
+const portrait = process.argv.includes('--portrait')
 const bytes = await readFile('release/Sunrift.html')
 const browser = await launchBrowser()
 const errors = []
@@ -17,8 +19,8 @@ async function open(level, mobile = false, movie = false) {
   const page = await browser.newPage({
     viewport: mobile
       ? { width: 360, height: 640 }
-      : movie
-        ? { width: 960, height: 540 }
+      : social
+        ? { width: 1200, height: 600 }
         : { width: 1280, height: 720 },
     hasTouch: mobile,
     deviceScaleFactor: mobile ? 2 : 1,
@@ -65,7 +67,7 @@ async function open(level, mobile = false, movie = false) {
   if (mobile) await page.tap('#go')
   else if (movie) {
     // Курсор уже в центре, захват мыши не сдвигает камеру на первом кадре.
-    await page.mouse.move(480, 270)
+    await page.mouse.move(640, 360)
     await page.keyboard.press('Enter')
   } else await page.click('#go')
   await page.waitForSelector('#hud:not([hidden])')
@@ -83,7 +85,7 @@ async function shots(level, mobile, plan) {
       await page.screenshot({ path: out + '/' + name + '.jpg', quality: 94 })
       console.log(name, level, frame, await page.textContent('#left'))
     }
-    if (level === 500) {
+    if (level === 500 && !social) {
       await page.keyboard.press('p')
       for (const act of ['map', 'atlas']) await page.click('[data-act="' + act + '"]')
       await page.waitForSelector('.atlas-card')
@@ -97,7 +99,7 @@ async function shots(level, mobile, plan) {
 async function record() {
   const music = 'release/screens/score-samples/sunrift-arena-500.wav'
   await readFile(music)
-  const page = await open(500, false, true)
+  const page = await open(500, portrait, true)
   const encoder = spawn(
     'ffmpeg',
     [
@@ -133,7 +135,7 @@ async function record() {
       '19',
       '-movflags',
       '+faststart',
-      out + '/gameplay.mp4',
+      out + (portrait ? '/portrait.mp4' : '/gameplay.mp4'),
     ],
     { stdio: ['pipe', 'ignore', 'inherit'] }
   )
@@ -175,7 +177,16 @@ async function record() {
   assert.equal((await done)[0], 0)
 }
 try {
-  if (video) await record()
+  if (social) {
+    for (const [index, level] of [7, 160, 241, 373, 500].entries()) {
+      await shots(level, false, [
+        [[10, 12, 16, 19, 23][index], 'battle-0' + (index + 1), index % 2 === 0 ? 'Space' : null],
+      ])
+    }
+  } else if (process.argv.includes('--extra')) {
+    await shots(342, false, [[19, 'gameplay-3', 'Space']])
+    await shots(214, true, [[17, 'mobile-3']])
+  } else if (video) await record()
   else {
     await shots(160, false, [[9, 'gameplay']])
     await shots(500, false, [[23, 'action', 'Space']])
