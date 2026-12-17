@@ -84,6 +84,11 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
       body += '</div>'
     }
   }
+  for (const id of ids.filter((id) => p.pendingProducts?.includes(id)))
+    body +=
+      '<small role="status">Заказ «' +
+      catalog[id].name +
+      '» ожидает сверки. Восстановите покупки или обратитесь в поддержку площадки; повторно заказывать не нужно.</small>'
   if (p.restore) {
     actions.restore = () =>
       run(async () =>

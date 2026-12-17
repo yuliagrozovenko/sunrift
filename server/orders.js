@@ -9,7 +9,15 @@ const equal = (a, b) =>
   timingSafeEqual(Buffer.from(a), Buffer.from(b))
 const error = (error_code, error_msg) => ({ error: { error_code, error_msg, critical: true } })
 
-export function createOrders({ appId, secret, price, path, mode = 'test', now = () => Date.now() }) {
+export function createOrders({
+  appId,
+  secret,
+  price,
+  path,
+  mode = 'test',
+  now = () => Date.now(),
+  market = () => ({}),
+}) {
   if (
     !digits(appId) ||
     !secret ||
@@ -20,7 +28,7 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
   )
     throw new Error('Проверьте параметры VK и путь к БД')
   const db = new DatabaseSync(path)
-  db.exec(`CREATE TABLE IF NOT EXISTS orders (
+  db.exec(`PRAGMA busy_timeout=3500; CREATE TABLE IF NOT EXISTS orders (
     id INTEGER PRIMARY KEY, app TEXT NOT NULL, env TEXT NOT NULL,
     external_id TEXT NOT NULL, receiver TEXT NOT NULL, price INTEGER NOT NULL,
     status TEXT NOT NULL, UNIQUE(app,env,external_id)
@@ -30,6 +38,29 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
     "SELECT 1 FROM orders WHERE app=? AND env=? AND receiver=? AND status='chargeable'"
   )
   const has = (uid) => !!owned.get(appId, mode, uid)
+
+  const pending = (uid) =>
+    !!db
+      .prepare("SELECT 1 FROM orders WHERE app=? AND env=? AND receiver=? AND status='new'")
+      .get(appId, mode, uid)
+  // Окончательный отказ сверяет доверенный оператор; этот метод не доступен через HTTP.
+  function recordUnpaid({ merchant, scope, orderId, receiver, sku, expectedPrice, outcome }) {
+    const row = select.get(appId, mode, orderId)
+    if (
+      merchant !== appId ||
+      scope !== mode ||
+      sku !== product ||
+      outcome !== 'confirmed-unpaid' ||
+      !row ||
+      row.receiver !== receiver ||
+      row.price !== expectedPrice ||
+      !['new', 'unpaid'].includes(row.status)
+    )
+      return false
+    return !!db
+      .prepare("UPDATE orders SET status='unpaid' WHERE id=? AND status IN ('new','unpaid')")
+      .run(row.id).changes
+  }
 
   function entitlement(data) {
     const { vk_user_id: uid, vk_app_id: app, vk_ts: ts, sign } = data
@@ -49,7 +80,11 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
       (data.vk_client && data.vk_client !== 'vk')
     )
       return null
-    return { owned: has(uid), price }
+    const gate = market(uid)
+    return {
+      owned: has(uid) || !!gate.owned,
+      price: gate.blocked || pending(uid) || gate.owned ? null : price,
+    }
   }
   function callback(data) {
     const {
@@ -83,11 +118,28 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
       return error(100, 'Invalid order or user')
     const key = [appId, mode, order_id]
     if (notification_type === 'get_item' + suffix) {
-      if (item !== product || has(user_id)) return error(20, 'Item unavailable')
-      db.prepare(
-        "INSERT OR IGNORE INTO orders(app,env,external_id,receiver,price,status) VALUES(?,?,?,?,?,'new')"
-      ).run(...key, user_id, price)
-      const row = select.get(...key)
+      if (item !== product) return error(20, 'Item unavailable')
+      // Общая БД: обе схемы сериализуют регистрацию одной котировки в BEGIN IMMEDIATE.
+      db.exec('BEGIN IMMEDIATE')
+      let row
+      try {
+        row = select.get(...key)
+        if (!row) {
+          const gate = market(user_id)
+          if (has(user_id) || pending(user_id) || gate.blocked || gate.owned) {
+            db.exec('ROLLBACK')
+            return error(20, 'Item unavailable')
+          }
+          db.prepare(
+            "INSERT INTO orders(app,env,external_id,receiver,price,status) VALUES(?,?,?,?,?,'new')"
+          ).run(...key, user_id, price)
+          row = select.get(...key)
+        }
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
       if (row.receiver !== user_id || row.status !== 'new') return error(100, 'Invalid order')
       return {
         response: {
@@ -104,6 +156,7 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
     if (
       !row ||
       row.receiver !== user_id ||
+      row.status === 'unpaid' ||
       item_id !== product ||
       !digits(item_price) ||
       Number(item_price) !== row.price ||
@@ -114,5 +167,5 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
     db.prepare("UPDATE orders SET status=? WHERE id=? AND status!='refunded'").run(status, row.id)
     return { response: { order_id: Number(order_id), app_order_id: row.id } }
   }
-  return { callback, entitlement, has, close: () => db.close() }
+  return { callback, entitlement, has, pending, mode, recordUnpaid, close: () => db.close() }
 }

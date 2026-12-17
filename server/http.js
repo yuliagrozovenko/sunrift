@@ -14,6 +14,7 @@ export function application(env, options = {}) {
           price: Number(env.VK_PRICE),
           path: env.VK_DATABASE,
           mode: env.VK_MODE,
+          market: (uid) => service.legacyMarket(uid),
         })
       : null
   const web = site(env)
