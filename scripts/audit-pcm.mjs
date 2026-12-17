@@ -42,22 +42,33 @@ try {
             scheduleTone(ctx, bus, next, step * s.slotSeconds)
           }
         const pcm = (await ctx.startRendering()).getChannelData(0)
+        // Общий RMS скроет пропажу отдельного такта, особенно тихой ответной части.
+        const bars = Array.from({ length: 8 }, () => ({ energy: 0, count: 0 }))
         let peak = 0,
           sum = 0
-        for (const v of pcm) {
+        for (let i = 0; i < pcm.length; i++) {
+          const v = pcm[i]
+          const bar = bars[Math.min(7, Math.floor(i / (rate * s.slotSeconds * s.barSlots)))]
+          bar.energy += v * v
+          bar.count++
           peak = Math.max(peak, Math.abs(v))
           sum += v * v
         }
         const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', pcm.buffer)))
           .map((b) => b.toString(16).padStart(2, '0'))
           .join('')
-        result.push({ n, peak, rms: Math.sqrt(sum / samples), samples, hash })
+        const minimumBarRms = Math.min(...bars.map((bar) => Math.sqrt(bar.energy / bar.count)))
+        result.push({ n, peak, minimumBarRms, rms: Math.sqrt(sum / samples), samples, hash })
       }
       return result
     }, i)
     if (process.argv.includes('--detail')) console.log(JSON.stringify(block))
     all.push(...block)
   }
+  assert.ok(
+    all.every((x) => Number.isFinite(x.minimumBarRms) && x.minimumBarRms > 0.001),
+    'silent bar'
+  )
   assert.equal(all.length, 500)
   assert.equal(new Set(all.map(({ hash }) => hash)).size, 500)
   assert.ok(all.every((x) => Number.isFinite(x.peak) && x.peak > 0 && x.peak < 1 && x.rms > 0.001))
@@ -65,6 +76,8 @@ try {
     JSON.stringify({
       n: all.length,
       distinctPCM: 500,
+      measuredBars: all.length * 8,
+      minimumBarRms: Math.min(...all.map((x) => x.minimumBarRms)),
       minRms: Math.min(...all.map((x) => x.rms)),
       maxRms: Math.max(...all.map((x) => x.rms)),
       maxPeak: Math.max(...all.map((x) => x.peak)),

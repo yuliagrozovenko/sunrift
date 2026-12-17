@@ -384,6 +384,7 @@ function frame(now) {
       dash,
       assist: touch,
     }
+    // Симуляция получает фиксированные шаги; одиночные действия расходуются только на первом шаге кадра.
     bank += dt
     while (bank >= 1 / 90) {
       step(state, input, 1 / 90, emit)

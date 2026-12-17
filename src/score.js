@@ -212,6 +212,7 @@ export function createScoreCache(compile = compileScore) {
   return {
     get(level) {
       let score = recent.get(level)
+      // Повторный вход переносим в конец Map: удаляется давно не звучавшая, а не самая ранняя арена.
       if (score) recent.delete(level)
       else score = compile(level)
       recent.set(level, score)

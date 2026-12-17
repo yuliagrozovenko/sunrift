@@ -213,6 +213,7 @@ export async function scene(canvas, colors) {
     stillTitle = null
     const w = Math.max(1, canvas.clientWidth),
       h = Math.max(1, canvas.clientHeight)
+    // Ограничиваем число физических пикселей, не размер HUD: DOM и камера остаются в CSS-пикселях.
     renderer.setPixelRatio(Math.min(1.7, devicePixelRatio, Math.sqrt(1650000 / (w * h))))
     renderer.setSize(w, h, false)
     portrait = w < h
