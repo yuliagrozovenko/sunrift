@@ -32,6 +32,30 @@ class Publication(unittest.TestCase):
         self.assertEqual(len(files), 3)
         self.assertEqual(len({pub.digest(f) for f in files}), 1)
 
+    def test_room_and_zip_private_names_do_not_replace_previous_report(self):
+        for name in ['.env', '.env.dev', '.ENV.test', 'a.P12', 'a.pfx', 'a.jks', 'a.KEYSTORE', 'a.dpapi', 'a.key', 'a.pem']:
+            for zipped in [False, True]:
+                with self.subTest(name=name, zipped=zipped), TemporaryDirectory(dir=self.root) as work:
+                    base=Path(work)/'draft'; pub.initialise(base)
+                    report=base/'report.tsv'; pub.write(report,'last approved report')
+                    if zipped:
+                        with ZipFile(base/'yandex/build/game.zip','w') as archive:
+                            archive.writestr('index.html','game')
+                            archive.writestr('assets/'+name,'synthetic placeholder only')
+                    else:
+                        pub.write(base/'outside-inventory'/name,'synthetic placeholder only')
+                    with self.assertRaisesRegex(ValueError,'ключ или настройки'):
+                        pub.validate(base, draft=True)
+                    self.assertEqual(report.read_text(),'last approved report\n')
+
+    def test_exact_slot_names_and_case_insensitive_extensions(self):
+        for name in ['terms.HTML','terms-old.html','terms.', 'IMG.JPEG', 'offline.HTML','ignored.png.bak', 'hero-mobile.PNG', '.hidden.JPEG']:
+            pub.write(self.root/name,'fixture')
+        self.assertEqual([p.name for p in pub.matches(self.root,'terms.*')],['terms.HTML'])
+        self.assertEqual([p.name for p in pub.matches(self.root,'*.{jpg,jpeg,png}')],['IMG.JPEG','hero-mobile.PNG'])
+        self.assertEqual([p.name for p in pub.matches(self.root,'hero-mobile.{jpg,png}')],['hero-mobile.PNG'])
+        self.assertEqual([p.name for p in pub.matches(self.root,'*.html')],['offline.HTML','terms-old.html','terms.HTML'])
+
     def test_invalid_archive(self):
         path = self.root / 'test.zip'
         for name in ['Index.HTML', '../game', '/game', r'assets\icon.png', 'assets//icon',

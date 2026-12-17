@@ -48,6 +48,7 @@ function signature(data, secret) {
     104
   )
 }
+const QUOTE_MS = 15 * 60 * 1000
 export function createService(env, { clock = Date.now, legacy, web } = {}) {
   const mode = env.VK_MODE || 'off',
     app = env.VK_APP_ID,
@@ -154,21 +155,37 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
       .prepare("SELECT DISTINCT sku FROM payments WHERE k=? AND status='paid' AND amount=0")
       .all(k)
       .map((row) => row.sku)
-    if (legacy && network === 'vk' && legacy.has(uid) && !owned.includes(PRODUCT)) owned.push(PRODUCT)
+    if (legacy && legacy.mode === scope && network === 'vk' && legacy.has(uid) && !owned.includes(PRODUCT))
+      owned.push(PRODUCT)
     const row = key && item(key)
-    const pending = get(
-      "SELECT item FROM payments WHERE k=? AND status='new' AND quote IS NOT NULL AND created>? ORDER BY created DESC LIMIT 1",
-      k,
-      clock() - 900000
-    )
+    // Отсутствие оплаты по таймеру не равнозначно отказу. После общего ожидания
+    // скрываем только неразрешённое постоянное право, не блокируя весь магазин.
+    const available = network !== 'web' && env.VK_PAUSE_SALES === '1' ? {} : { ...u.prices }
+    const now = clock()
+    const active = db
+      .prepare(
+        "SELECT sku, amount, created FROM payments WHERE k=? AND status='new' AND quote IS NOT NULL AND (created>=? OR amount=0)"
+      )
+      .all(k, now - QUOTE_MS)
+    const pendingProducts = new Set(active.filter((entry) => !entry.amount).map((entry) => entry.sku))
+    if (legacy && legacy.mode === scope && network === 'vk' && legacy.pending(uid)) {
+      pendingProducts.add(PRODUCT)
+      delete available[PRODUCT]
+    }
+    let pending = false
+    for (const entry of active) {
+      if (!entry.amount) delete available[entry.sku]
+      if (now - entry.created <= QUOTE_MS) pending = true
+    }
     return {
       owned,
       network,
       test: scope === 'test',
       reserve: profile(k).reserve,
-      prices: network !== 'web' && env.VK_PAUSE_SALES === '1' ? {} : u.prices,
+      prices: available,
       paid: row?.k === k && row.status === 'paid',
-      pending: !!pending,
+      pending,
+      pendingProducts: [...pendingProducts],
     }
   }
   function session(launch) {
@@ -292,6 +309,24 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
         u.network === 'web' ? web.login : u.network === 'ok' ? okApp : app,
       ].join(':')
       let invoice = null
+      if (u.network !== 'web' && !catalog[sku].amount) {
+        // До первого ответа платформы повтор вызова продолжает тот же заказ.
+        const existing = get(
+          "SELECT * FROM payments WHERE k=? AND sku=? AND status='new' AND quote IS NULL AND created>=? ORDER BY id DESC LIMIT 1",
+          u.k,
+          sku,
+          clock() - QUOTE_MS
+        )
+        if (existing) {
+          check(
+            existing.price === price &&
+              existing.provider === provider &&
+              existing.payer === (u.payer || null),
+            409
+          )
+          return { item: existing.item }
+        }
+      }
       if (u.network === 'web') {
         const existing = get("SELECT * FROM payments WHERE k=? AND sku=? AND status='new'", u.k, sku)
         if (existing) {
@@ -351,10 +386,23 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
       const q = native && !p.order_id ? 'ok:' + row.item : p.order_id
       check((native && !p.order_id) || (id(q) && Number.isSafeInteger(+q)))
       check(!row.quote || row.quote === q)
-      if (row.status === 'new')
-        check(Object.hasOwn(u.prices, row.sku) && clock() - row.created <= (quote ? 900000 : 4500000))
+      if (row.status === 'new') check(mode === u.scope && (!quote || clock() - row.created <= QUOTE_MS))
       if (quote) {
         check(row.status === 'new' && !state(u).owned.includes(row.sku))
+        if (!row.quote) {
+          // Пауза запрещает новую котировку, но не отменяет ранее согласованную цену.
+          check(env.VK_PAUSE_SALES !== '1' && u.prices[row.sku] === row.price)
+          if (legacy && legacy.mode === u.scope && u.network === 'vk' && row.sku === PRODUCT)
+            check(!legacy.pending(u.uid), 409)
+          if (!row.amount)
+            check(
+              !get(
+                "SELECT 1 FROM payments WHERE k=? AND sku=? AND status='new' AND quote IS NOT NULL",
+                row.k,
+                row.sku
+              )
+            )
+        }
         check(
           !get('SELECT 1 FROM payments WHERE provider=? AND quote=? AND item!=?', row.provider, q, row.item)
         )
@@ -396,7 +444,7 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
       )
       const u = context(row.k, row.payer, row)
       check(u.network === 'ok' && row.provider === [GAME, 'ok', u.scope, okApp].join(':'))
-      check(row.status === 'paid' || (Object.hasOwn(u.prices, row.sku) && clock() - row.created <= 4500000))
+      check(row.status === 'paid' || mode === u.scope)
       settle(row, p.transaction_id)
       return true
     })
@@ -442,6 +490,44 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
   }
   // Только для владельца БД после внешней сверки ПОЛНОГО возврата. Ни один HTTP-метод
   // не принимает эту команду; деньги через этот метод не перечисляются.
+  // Только для доверенного оператора ПОСЛЕ подтверждённого платформой окончательного
+  // отказа без списания. Закрытие окна, таймер и слова игрока таким подтверждением не являются.
+  // Метод не маршрутизируется HTTP и не меняет оплаченные права либо баланс.
+  function recordUnpaid({ network, scope, merchant, item: key, quote, sku, price, outcome }) {
+    return transaction(() => {
+      const row = item(key)
+      check(
+        ['ok', 'vk'].includes(network) &&
+          ['test', 'live'].includes(scope) &&
+          scope === mode &&
+          merchant === (network === 'ok' ? okApp : app) &&
+          row?.provider === [GAME, network, scope, merchant].join(':') &&
+          row.quote &&
+          row.quote === quote &&
+          row.sku === sku &&
+          row.price === price &&
+          !row.amount &&
+          !row.tx &&
+          ['new', 'unpaid'].includes(row.status) &&
+          outcome === 'confirmed-unpaid',
+        409
+      )
+      if (row.status === 'new') run("UPDATE payments SET status='unpaid' WHERE item=?", key)
+    })
+  }
+  function legacyMarket(uid) {
+    const k = [GAME, 'vk', mode, app, uid].join(':')
+    const owned = !!get("SELECT 1 FROM payments WHERE k=? AND sku=? AND status='paid'", k, PRODUCT)
+    const blocked =
+      env.VK_PAUSE_SALES === '1' ||
+      !!get(
+        "SELECT 1 FROM payments WHERE k=? AND sku=? AND status='new' AND (quote IS NOT NULL OR created>=?)",
+        k,
+        PRODUCT,
+        clock() - QUOTE_MS
+      )
+    return { owned, blocked }
+  }
   function recordRefund({ network, scope, merchant, item: key, transactionId, sku, price }) {
     return transaction(() => {
       const row = item(key)
@@ -511,7 +597,9 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
     vkCallback,
     okCallback,
     webResult,
+    legacyMarket,
     recordRefund,
+    recordUnpaid,
     webTarget,
     webIdentity,
     webResume,

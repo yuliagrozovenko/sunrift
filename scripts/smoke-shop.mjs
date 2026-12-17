@@ -204,6 +204,41 @@ try {
       await p.getByText('Покупки проверены', { exact: true }).waitFor()
       await p.getByText('Выключить эффект', { exact: true }).waitFor()
       assert.equal(await p.locator('[data-act=transfer]').count(), 0)
+      // Вторая вкладка получает цену оформления и закрывается до подтверждения.
+      const shopper = service.api('session', { launch: fullLaunch })
+      const sku = ids[0],
+        price = shopper.state.prices[sku]
+      const { item } = service.api('checkout', { sku, price }, shopper.token)
+      const uid = net === 'ok' ? '91' : '42'
+      const quote = String(++counter)
+      service.vkCallback(
+        sign({
+          item,
+          order_id: quote,
+          site: net,
+          app_id: net === 'ok' ? '234' : '123',
+          user_id: uid,
+          receiver_id: uid,
+          notification_type: 'get_item_test',
+        })
+      )
+      await click('restore')
+      await p.getByText('Заказ «Сердце солнца» ожидает сверки.', { exact: false }).waitFor()
+      service.recordUnpaid({
+        network: net,
+        scope: 'test',
+        merchant: net === 'ok' ? '234' : '123',
+        item,
+        quote,
+        sku,
+        price,
+        outcome: 'confirmed-unpaid',
+      })
+      await click('restore')
+      await p.getByText('Покупки проверены', { exact: true }).waitFor()
+      await p
+        .getByText('Заказ «Сердце солнца» ожидает сверки.', { exact: false })
+        .waitFor({ state: 'hidden' })
       await click('back')
       if (GAME !== 'kotogarden') await click('play')
       if (net === 'ok') {

@@ -40,6 +40,13 @@ VIDEOS = {
     'vk/video/promo.mp4': 'gameplay.mp4', 'vk/video/highlight.mp4': 'social/silent.mp4',
 }
 RELEASE = 'rustore/build/*.{apk,aab}'
+REFERENCE = 'Xsenus/realm-guardians@da4f57acb43af3461f4304b339389a6ca3fbf1ee'
+PRIVATE = re.compile(r'(?:^|/)(?:\.env(?:\.[^/]*)?|[^/]*\.(?:p12|pfx|jks|keystore|dpapi|key|pem))$', re.I)
+MEDIA = {'.png', '.jpg', '.jpeg', '.webp', '.mp4', '.wav'}
+MEDIA_TABLE = 'qa/media.tsv'
+EDITABLE = {'checklist.tsv', 'qa/history.tsv', 'qa/submissions.tsv', 'qa/uploads.tsv',
+            'files.sha256', 'report.tsv', 'payload.tsv'}
+
 
 
 def require(condition, message):
@@ -80,10 +87,41 @@ def rules():
 
 
 def matches(base, pattern):
-    suffix = re.search(r'\.\{([a-z0-9,]+)\}$', pattern)
-    patterns = [pattern] if not suffix else [
-        pattern[:suffix.start()] + '.' + ext for ext in suffix[1].split(',')]
-    return sorted(f for item in patterns for f in base.glob(item) if f.is_file() and f.stat().st_size)
+    # Сравнение по имени, не по префиксу: terms-old.html не является terms.*.
+    folder = base / Path(pattern).parent
+    if not folder.is_dir():
+        return []
+    mask = Path(pattern).name
+    extensions = re.fullmatch(r'(.*)\.\{([a-z0-9,]+)\}', mask)
+    def accepted(name):
+        stem, sep, ext = name.rpartition('.')
+        if extensions:
+            prefix = extensions[1]
+            return stem and sep and (prefix == '*' or stem == prefix) and ext.lower() in extensions[2].split(',')
+        if mask.startswith('*.'):
+            return stem and sep and ext.lower() == mask[2:].lower()
+        if mask.endswith('.*'):
+            return name.startswith(mask[:-1]) and len(name) > len(mask) - 1
+        return mask == '*' or mask == name
+    return sorted(f for f in folder.iterdir() if not f.name.startswith('.') and accepted(f.name) and not f.is_symlink()
+                  and f.is_file() and f.stat().st_size)
+
+
+def preflight(base):
+    # Не менять старые отчёты при обнаружении закрытого материала даже вне ведомости.
+    require(base.is_dir() and not base.is_symlink(), 'проверьте папку')
+    for path in base.rglob('*'):
+        require(not path.is_symlink(), 'символические ссылки запрещены')
+        if not path.is_file():
+            continue
+        require(not PRIVATE.search(path.name), 'ключ или настройки в комплекте')
+        if path.suffix.lower() in {'.zip', '.apk', '.aab'}:
+            require(path.relative_to(base).as_posix() in CLIENTS or path.parent == base / 'rustore/build',
+                    'посторонний архив')
+            with ZipFile(path) as archive:
+                for item in archive.infolist():
+                    require(not PRIVATE.search(item.orig_filename.replace(chr(92), '/')), 'ключ или настройки в архиве')
+                    require(not item.filename.lower().endswith(('.zip', '.apk', '.aab')), 'лишний вложенный архив')
 
 
 def initialise(base):
@@ -135,7 +173,7 @@ def card_texts(base):
                  else 'Реклама зависит от доступности. Новых покупок нет.')
         for key in keys:
             body += f"\n\n## {labels[key]} ({len(listing[key])})\n\n{listing[key]}"
-        body += f"\n\n## Теги и ключевые слова\n\n{tags}\n\n## Модератору\n\n{note}"
+        body += f"\n\n## Теги и ключевые слова ({len(tags)} с пробелами)\n\n{tags}\n\n## Модератору\n\n{note}"
         if channel == 'ok':
             body += ('\n\nИз ВК предполагается наследование общих текстов, иконок, сниппета и галереи.'
                      ' Проверить каждый слот и оригинальную квадратную иконку без скругления в ОК.'
@@ -222,7 +260,8 @@ def populate(base, evidence_runs):
     meta = dict(commit=command('git', 'rev-parse', 'HEAD'), tree=command('git', 'rev-parse', 'HEAD^{tree}'),
                 modified=bool(command('git', 'status', '--porcelain')),
                 created=datetime.now(timezone.utc).isoformat(timespec='seconds'), node=command('node', '-v'),
-                source='Xsenus/realm-guardians@2432368f9bfcef7bf810aa37ca5732baafa772c2',
+                source=REFERENCE, clientVersion=json.loads((ROOT / 'package.json').read_text())['version'],
+                apiCommit=command('git', 'rev-parse', 'HEAD'),
                 approval=False, releaseSignature=False)
     write(base / 'BUILD.json', json.dumps(meta, indent=2))
     tab(base / 'qa/history.tsv', [['channel', 'version', 'date', 'device', 'action', 'expected',
@@ -233,6 +272,73 @@ def populate(base, evidence_runs):
                                    for key in [*CLIENTS, *VIDEOS]}}
     write(base / 'qa/evidence/local.json', json.dumps(evidence, indent=2, ensure_ascii=False))
     checklist(base, True)
+    registers(base, meta)
+
+
+def media_record(path):
+    if path.name == 'animated.json':
+        data = json.loads(path.read_text(encoding='utf-8'))
+        return data['w'], data['h'], round((data['op'] - data['ip']) / data['fr'], 3), 'нет'
+    result = json.loads(command('ffprobe', '-v', 'error', '-show_entries',
+                                'stream=codec_type,codec_name,width,height:format=duration', '-of', 'json', path))
+    image = next((v for v in result['streams'] if v['codec_type'] == 'video'), {})
+    audio = next((a['codec_name'] for a in result['streams'] if a['codec_type'] == 'audio'), 'нет')
+    return image.get('width', ''), image.get('height', ''), result['format'].get('duration', ''), audio
+
+
+def device(name):
+    if '/phone/' in name or '/mobile/' in name or '9x16.' in name or 'portrait' in name or 'hero-mobile.' in name:
+        return 'телефон'
+    if '/tablet/' in name:
+        return 'планшет'
+    if '/desktop/' in name or '16x9.' in name or 'hero-desktop.' in name:
+        return 'компьютер'
+    if name.startswith('rustore/'):
+        return 'телефон, планшет'
+    return 'общее'
+
+
+def candidates(base, meta):
+    for channel in CHANNELS['platforms']:
+        mobile = channel == 'rustore'
+        path = next((name for name in CLIENTS if name.startswith(channel+'/build/')), '')
+        yield [channel, 'ru', 'телефон, планшет' if mobile else 'компьютер, телефон',
+               '1.0.0 (1)' if mobile else meta['clientVersion'], meta['commit'], path or 'нет подписи',
+               str((base / path).stat().st_size) if path else '', digest(base / path) if path else '']
+
+
+def registers(base, meta):
+    media = [['path','lang','device','bytes','width','height','duration_s','audio','sha256']]
+    uploads = [['path','sha256','uploaded','processed','reopened_at_tz','preview','reviewer']]
+    for path in sorted(base.rglob('*')):
+        if not path.is_file() or (path.suffix.lower() not in MEDIA and path.name != 'animated.json'):
+            continue
+        name = path.relative_to(base).as_posix()
+        sha = digest(path)
+        media.append([name,'ru',device(name),path.stat().st_size,*media_record(path),sha])
+        status = 'внутренний' if name.startswith(('sources/', 'commerce/', 'brand/')) else 'нет'
+        uploads.append([name,sha,status,status,'не открывали','не проверено','издатель'])
+    tab(base / MEDIA_TABLE, media)
+    tab(base / 'qa/uploads.tsv', uploads)
+    submissions = [['channel','lang','devices','candidate_version','commit','candidate_path','bytes',
+                    'candidate_sha256','submitted_at_tz','submitted_version','submitted_sha256',
+                    'status','last_dialog','rollout','percent','public_url','ordinary_user','owner','next_check']]
+    for ref in candidates(base, meta):
+        submissions.append([*ref,'','','','не подано','не открывали','вручную после решения','0','','не проверено',
+                            'издатель','после подтверждения прав и внешних проверок'])
+    tab(base / 'qa/submissions.tsv', submissions)
+
+
+def check_registers(base):
+    def rows(name):
+        with (base / name).open(encoding='utf-8') as stream:
+            return list(csv.reader(stream, delimiter='\t'))[1:]
+    media = rows(MEDIA_TABLE)
+    require(media and [[r[0],r[-1]] for r in media if r] == [r[:2] for r in rows('qa/uploads.tsv')],
+            'нарушена привязка файлов к слотам')
+    meta = json.loads((base / 'BUILD.json').read_text(encoding='utf-8'))
+    require([r[:8] for r in rows('qa/submissions.tsv')] == list(candidates(base,meta)), 'подменён кандидат')
+
 
 
 def check_zip(path):
@@ -241,6 +347,7 @@ def check_zip(path):
         for item in archive.infolist():
             name = item.filename
             require(name == item.orig_filename and re.fullmatch(r'[A-Za-z0-9_./-]+', name), name)
+            require(not PRIVATE.search(name), 'ключ или настройки в игровом ZIP')
             parts = name.removesuffix('/').split('/')
             require(all(part and not part.startswith('.') and not part.endswith('.') for part in parts), name)
             require(not any(p.lower() in ('server', 'node_modules') for p in parts), name)
@@ -258,15 +365,15 @@ def check_zip(path):
 def check_apk(file):
     # Самоподписанный локальный пакет не является разрешённой подписью издателя.
     fingerprint = os.environ.get('SUNRIFT_CERT_SHA256', '').lower()
-    require(file.suffix == '.apk' and re.fullmatch(r'[a-f0-9]{64}', fingerprint),
+    require(file.suffix.lower() == '.apk' and re.fullmatch(r'[a-f0-9]{64}', fingerprint),
             'издатель должен подтвердить SHA-256 публичного сертификата для основного APK')
     signer = command('apksigner', 'verify', '--print-certs', file)
     manifest = command('aapt', 'dump', 'badging', file)
     require(f'Signer #1 certificate SHA-256 digest: {fingerprint}' in signer and
-            'Sunrift-Test-Only' not in signer and 'Signer #2' not in signer, 'чужая или тестовая подпись')
+            not re.search(r'Sunrift-Test-Only|Android Debug|Signer #2', signer, re.I), 'чужая или тестовая подпись')
     require("package: name='ru.yuliagrozovenko.sunrift' versionCode='1' versionName='1.0.0'" in manifest
             and "sdkVersion:'26'" in manifest and "targetSdkVersion:'36'" in manifest
-            and 'uses-permission' not in manifest, 'неверный пакет или разрешения')
+            and 'uses-permission' not in manifest and 'application-debuggable' not in manifest, 'неверный пакет или разрешения')
     with ZipFile(EXPORT / 'rustore/sunrift-unsigned.apk') as expected, ZipFile(file) as signed:
         payload = [p for p in signed.namelist() if not p.startswith('META-INF/')]
         require(sorted(payload) == sorted(expected.namelist()) and
@@ -274,8 +381,7 @@ def check_apk(file):
 
 
 def validate(base, draft=False):
-    require(base.is_dir() and not base.is_symlink() and not any(p.is_symlink() for p in base.rglob('*')),
-            'проверьте папку и символические ссылки')
+    preflight(base)
     require(json.loads((base / 'channels.json').read_text(encoding='utf-8')) == CHANNELS, 'channels.json')
     for path in ['checklist.tsv', 'release.md']:
         require((base / path).stat().st_size, path)
@@ -300,6 +406,8 @@ def validate(base, draft=False):
             check_apk(files[0])
             status = 'CERTIFICATE'
         rows.append([row['channel'], pattern, status, len(files), unique, note.lstrip('!-')])
+    if (base / 'BUILD.json').exists():
+        check_registers(base)
     tab(base / 'report.tsv', rows)
     if failures and failures != [RELEASE]:
         raise ValueError('не закрыты: ' + ', '.join(failures))
@@ -327,9 +435,8 @@ def validate(base, draft=False):
 
 
 def payload(base):
-    editable = {'checklist.tsv', 'qa/history.tsv', 'files.sha256', 'report.tsv', 'payload.tsv'}
     return {f.relative_to(base).as_posix(): digest(f) for f in sorted(base.rglob('*'))
-            if f.is_file() and f.relative_to(base).as_posix() not in editable
+            if f.is_file() and f.relative_to(base).as_posix() not in EDITABLE
             and f.parent != base / 'rustore/build'}
 
 
@@ -348,10 +455,21 @@ def build(base, evidence_runs=None):
     EXPORT.mkdir(exist_ok=True)
     initialise(base)
     populate(base, evidence_runs or [])
+    preflight(base)
     tab(base / 'payload.tsv', [['file', 'sha256'], *payload(base).items()])
     validate(base, draft=True)
     pack = {p.relative_to(base).as_posix(): p for p in sorted(base.rglob('*')) if p.is_file()}
     archive('Sunrift-publication-draft.zip', pack)
+    # Отдельный белый список: ни исходников, ни серверных настроек, ни неподписанного APK.
+    ready = {p: source for p,source in pack.items()
+             if (p in CLIENTS and '/build/' in p) or p in VIDEOS
+             or p in {'vk/launch/animated.json','rustore/card.md','web/card.md','ok/card.md','vk/card.md'}
+             or p.startswith(('yandex/common/', 'yandex/ru/', 'vk/screenshots/', 'vk/icons/', 'vk/images/',
+                              'vk/attachments/', 'web/preview/', 'rustore/phone/', 'rustore/tablet/'))
+             or p == 'rustore/icon.png'}
+    sums = EXPORT / 'UPLOAD-SHA256.txt'
+    write(sums, '\n'.join(f'{digest(ready[p])}  {p}' for p in sorted(ready)))
+    archive('Sunrift-upload-files.zip', {**ready, 'SHA256SUMS.txt':sums})
     api = ['package.json', 'src/product.js', 'src/campaign.js', 'src/expedition.js',
            'server/http.js', 'server/identity.js', 'server/index.js', 'server/orders.js',
            'server/web.js', 'server/service.js', 'server/shop.js']
@@ -373,6 +491,7 @@ def verify():
                             durationSeconds=round(time.monotonic() - start, 3),
                             browser=command(browser, '--version') if browser else 'auto'))
     require(command('git', 'rev-parse', 'HEAD') == sha, 'ревизия изменилась во время проверок')
+    require(not command('git', 'status', '--porcelain'), 'сначала сохраните проверенные изменения в Git')
     EXPORT.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=EXPORT) as work:
         base = Path(work) / 'kit'

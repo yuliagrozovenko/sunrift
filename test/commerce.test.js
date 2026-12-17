@@ -1,8 +1,12 @@
 import test from 'node:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { createHash, createHmac } from 'node:crypto'
 import { once } from 'node:events'
 import { application } from '../server/http.js'
+import { createOrders } from '../server/orders.js'
 import { createService } from '../server/service.js'
 import { digest } from '../server/service.js'
 import { site } from '../server/web.js'
@@ -684,4 +688,246 @@ test('Яндекс: пустого списка без подтверждённ�
   assert.equal(await client.finishCredit(), false)
   assert.ok(data.s_order.request)
   assert.equal(client.pending, true)
+})
+
+function charge(item) {
+  return vkNotice(item, {
+    notification_type: 'order_status_change_test',
+    item_id: PRODUCT,
+    item_price: '1',
+    status: 'chargeable',
+  })
+}
+for (const network of ['vk', 'ok']) {
+  test(network + ': one permanent order through the entire confirmation window', (t) => {
+    const { s, vk, ok, tick } = setup(t)
+    const account = network === 'vk' ? vk : ok
+    const price = account.state.prices[PRODUCT]
+    const start = () => s.api('checkout', { sku: PRODUCT, price }, account.token)
+    const { item } = start()
+    // Два нажатия до запроса цены не должны создавать две покупки.
+    assert.equal(start().item, item)
+    const quote = network === 'ok' ? okQuote(item) : vkNotice(item)
+    assert.equal(s.vkCallback(quote).response.price, price)
+    tick(4500000)
+    assert.throws(start, { status: 409 })
+    assert.equal(s.api('state', {}, account.token).pending, false)
+    assert.deepEqual(s.api('state', {}, account.token).pendingProducts, [PRODUCT])
+    if (network === 'vk') s.vkCallback(charge(item))
+    else s.okCallback(okNotice(item, { amount: String(price) }))
+    assert.deepEqual(s.api('state', {}, account.token).owned, [PRODUCT])
+    assert.throws(start, { status: 409 })
+  })
+  test(network + ': unquoted attempts expire but an unresolved quote never opens a duplicate', (t) => {
+    const { s, vk, ok, tick } = setup(t)
+    const account = network === 'vk' ? vk : ok
+    const start = () =>
+      s.api('checkout', { sku: PRODUCT, price: account.state.prices[PRODUCT] }, account.token)
+    const first = start()
+    tick(900001)
+    const next = start()
+    assert.notEqual(first.item, next.item)
+    const quote = (item) => (network === 'ok' ? okQuote(item) : vkNotice(item))
+    assert.throws(() => s.vkCallback(quote(first.item)))
+    s.vkCallback(quote(next.item))
+    tick(4500001)
+    assert.throws(start, { status: 409 })
+    const state = s.api('state', {}, account.token)
+    assert.equal(state.pending, false)
+    assert.equal(state.prices[PRODUCT], undefined)
+    assert.ok(state.prices[EFFECT])
+    if (network === 'vk') s.vkCallback(charge(next.item))
+    else s.okCallback(okNotice(next.item, { amount: '7' }))
+    assert.deepEqual(s.api('state', {}, account.token).owned, [PRODUCT])
+  })
+}
+for (const [i, sku] of ids.entries()) {
+  test('OK HTTP: quote, delivery, replay and isolated restore for ' + sku, async (t) => {
+    const server = application(env, { clock: () => now })
+    t.after(() => server.close())
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = 'http://127.0.0.1:' + server.address().port
+    const post = async (route, body, token) => {
+      const r = await fetch(address + '/api/game/' + route, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(token ? { authorization: 'Bearer ' + token } : {}),
+        },
+        body: JSON.stringify(body),
+      })
+      assert.equal(r.status, 200)
+      return r.json()
+    }
+    const enter = (net) => post('session', { launch: launch(net) })
+    const { token } = await enter('ok')
+    const price = 7 * (i + 1)
+    const { item } = await post('checkout', { sku, price }, token)
+    const quoted = await fetch(address + '/api/vk/callback', {
+      method: 'POST',
+      body: new URLSearchParams(okQuote(item)),
+    })
+    assert.equal(quoted.status, 200)
+    const { response } = await quoted.json()
+    assert.equal(response.price, price)
+    assert.equal(response.item_id, item)
+    const initial = await post('state', {}, token)
+    assert.deepEqual(initial.owned, [])
+    assert.equal(initial.reserve, 0)
+    const url = address + '/api/ok/callback?' + new URLSearchParams(okNotice(item, { amount: String(price) }))
+    for (let n = 0; n < 2; n++) {
+      const receipt = await fetch(url)
+      assert.equal(receipt.status, 200)
+      assert.equal(receipt.headers.has('Invocation-error'), false)
+      assert.equal(await receipt.json(), true)
+      const restored = (await enter('ok')).state
+      assert.equal(restored.reserve, [0, 0, 100, 500][i])
+      assert.deepEqual(restored.owned, i < 2 ? [sku] : [])
+      const other = (await enter('vk')).state
+      assert.equal(other.reserve, 0)
+      assert.deepEqual(other.owned, [])
+    }
+  })
+}
+for (const paused of [true, false]) {
+  test(
+    paused
+      ? 'Пауза закрывает новые расчёты и сохраняет старые подтверждения'
+      : 'Перезапуск и смена каталога не меняют зафиксированные цены',
+    (t) => {
+      const dir = mkdtempSync(join(tmpdir(), 'sunrift-retry-'))
+      const cfg = { ...env, VK_DATABASE: join(dir, 'fixture.sqlite') }
+      let service = createService(cfg, { clock: () => now })
+      t.after(() => {
+        service.close()
+        rmSync(dir, { recursive: true })
+      })
+      const enter = (net) => service.api('session', { launch: launch(net) })
+      const start = (u, sku) => service.api('checkout', { sku, price: u.state.prices[sku] }, u.token).item
+      const vk = enter('vk'),
+        ok = enter('ok')
+      const a = start(vk, PRODUCT),
+        b = start(vk, EFFECT),
+        c = start(ok, PRODUCT),
+        d = start(ok, EFFECT)
+      service.vkCallback(vkNotice(a))
+      service.vkCallback(okQuote(c))
+      service.close()
+      const change = paused
+        ? { VK_PAUSE_SALES: '1' }
+        : { VK_PRICES_VK: '{"void_crown":5}', VK_PRICES_OK: '{"void_crown":35}' }
+      service = createService({ ...cfg, ...change }, { clock: () => now })
+      assert.throws(() => service.vkCallback(vkNotice(b, { order_id: '102' })))
+      assert.throws(() => service.vkCallback(okQuote(d)))
+      assert.equal(service.vkCallback(vkNotice(a)).response.price, 1)
+      assert.equal(service.vkCallback(okQuote(c)).response.price, 7)
+      assert.deepEqual(service.vkCallback(charge(a)), service.vkCallback(charge(a)))
+      for (let n = 0; n < 2; n++) assert.equal(service.okCallback(okNotice(c, { amount: '7' })), true)
+      for (const net of ['vk', 'ok']) assert.deepEqual(enter(net).state.owned, [PRODUCT])
+    }
+  )
+}
+
+for (const network of ['vk', 'ok']) {
+  test(network + ': only reconciled terminal non-payment releases the pending permanent item', (t) => {
+    const { s, vk, ok, tick } = setup(t)
+    const account = network === 'ok' ? ok : vk
+    const price = account.state.prices[PRODUCT],
+      merchant = network === 'ok' ? env.OK_APP_ID : env.VK_APP_ID
+    const start = () => s.api('checkout', { sku: PRODUCT, price }, account.token).item
+    const item = start(),
+      q = network === 'ok' ? okQuote(item) : vkNotice(item)
+    s.vkCallback(q)
+    tick(4500001)
+    assert.deepEqual(s.api('state', {}, account.token).pendingProducts, [PRODUCT])
+    const receipt = {
+      network,
+      scope: 'test',
+      merchant,
+      item,
+      quote: q.order_id || 'ok:' + item,
+      sku: PRODUCT,
+      price,
+      outcome: 'confirmed-unpaid',
+    }
+    assert.throws(() => s.recordUnpaid({ ...receipt, outcome: 'closed-window' }), { status: 409 })
+    assert.throws(() => s.recordUnpaid({ ...receipt, quote: 'wrong' }), { status: 409 })
+    assert.throws(start, { status: 409 })
+    s.recordUnpaid(receipt)
+    s.recordUnpaid(receipt)
+    assert.deepEqual(s.api('state', {}, account.token).pendingProducts, [])
+    assert.notEqual(start(), item)
+    assert.throws(() =>
+      network === 'ok' ? s.okCallback(okNotice(item, { amount: String(price) })) : s.vkCallback(charge(item))
+    )
+    assert.equal(s.api('state', {}, account.token).owned.length, 0)
+  })
+}
+
+test('Старое и новое окно ВК не создают пересекающихся заказов на «Сердце солнца»', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sunrift-cross-'))
+  const cfg = { ...env, VK_DATABASE: join(dir, 'fixture.sqlite') }
+  let service
+  const old = createOrders({
+    appId: cfg.VK_APP_ID,
+    secret: cfg.VK_SECRET,
+    price: 1,
+    path: cfg.VK_DATABASE,
+    mode: 'test',
+    now: () => now,
+    market: (uid) => service.legacyMarket(uid),
+  })
+  service = createService(cfg, { clock: () => now, legacy: old })
+  t.after(() => {
+    service.close()
+    old.close()
+    rmSync(dir, { recursive: true })
+  })
+  const v = service.api('session', { launch: launch() }),
+    modern = () => service.api('checkout', { sku: PRODUCT, price: 1 }, v.token).item
+  const legacy = (num, extra = {}) => old.callback(vkNotice(PRODUCT, { order_id: num, ...extra }))
+  assert.equal(legacy('201').response.price, 1)
+  assert.equal(legacy('201').response.price, 1)
+  assert.ok(legacy('202').error)
+  assert.deepEqual(service.api('state', {}, v.token).pendingProducts, [PRODUCT])
+  assert.throws(modern, { status: 409 })
+  const cancel = {
+    merchant: cfg.VK_APP_ID,
+    scope: 'test',
+    orderId: '201',
+    receiver: '42',
+    sku: PRODUCT,
+    expectedPrice: 1,
+    outcome: 'confirmed-unpaid',
+  }
+  assert.equal(old.recordUnpaid({ ...cancel, outcome: 'timeout' }), false)
+  assert.equal(old.recordUnpaid(cancel), true)
+  const m = modern()
+  assert.ok(legacy('202').error)
+  service.vkCallback(vkNotice(m))
+  assert.ok(legacy('202').error)
+  service.recordUnpaid({
+    network: 'vk',
+    scope: 'test',
+    merchant: cfg.VK_APP_ID,
+    item: m,
+    quote: '101',
+    sku: PRODUCT,
+    price: 1,
+    outcome: 'confirmed-unpaid',
+  })
+  assert.equal(legacy('202').response.price, 1)
+  cfg.VK_PAUSE_SALES = '1'
+  assert.ok(legacy('203').error)
+  const confirm = {
+    notification_type: 'order_status_change_test',
+    item_id: PRODUCT,
+    item_price: '1',
+    status: 'chargeable',
+  }
+  assert.ok(legacy('201', confirm).error)
+  assert.ok(legacy('202', confirm).response)
+  assert.ok(legacy('202', confirm).response)
+  assert.deepEqual(service.api('state', {}, v.token).owned, [PRODUCT])
 })
