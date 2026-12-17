@@ -256,6 +256,7 @@ export function createAudio(
     if (!context || pending || context.state === 'closed') return
     const action = wanted ? context.state !== 'running' && 'resume' : context.state === 'running' && 'suspend'
     if (!action) return
+    // Пока браузер подтверждает resume/suspend, могла прийти новая пауза. Применяем последнее намерение.
     const intent = wanted
     try {
       pending = Promise.resolve(context[action]())

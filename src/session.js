@@ -72,6 +72,7 @@ export async function session(options) {
   }
   function sync() {
     if (!sdk || !game) return
+    // Реклама, окно площадки и скрытая вкладка отпускают только свою причину паузы.
     const locked = holds.size > 0
     root.inert = locked
     modal.inert = locked
