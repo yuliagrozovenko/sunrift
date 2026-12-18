@@ -1,0 +1,86 @@
+name: Sunrift QA50
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/qa50.yml
+      - .github/workflows/qa50-block.yml
+      - scripts/qa-series.py
+      - scripts/qa-media.sh
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sunrift-qa50-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  media:
+    if: github.event_name == 'workflow_dispatch' || (github.head_ref == 'dot/qa50-sunrift' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+      CHROMIUM: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Render once from the exact game
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update; sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          npm ci
+          npm run package
+          npm run check:release
+          npm run render:publication
+          node scripts/check-promo.mjs --video --social --publication
+          bash scripts/qa-media.sh pack "$RUNNER_TEMP/qa50-media" "$CANDIDATE"
+          git diff --exit-code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sunrift-qa50-media-${{ github.run_id }}
+          path: ${{ runner.temp }}/qa50-media/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+  block10:
+    needs: media
+    uses: ./.github/workflows/qa50-block.yml
+    with:
+      first: 1
+      last: 10
+      previous: 0
+  block20:
+    needs: block10
+    uses: ./.github/workflows/qa50-block.yml
+    with:
+      first: 11
+      last: 20
+      previous: 10
+  block30:
+    needs: block20
+    uses: ./.github/workflows/qa50-block.yml
+    with:
+      first: 21
+      last: 30
+      previous: 20
+  block40:
+    needs: block30
+    uses: ./.github/workflows/qa50-block.yml
+    with:
+      first: 31
+      last: 40
+      previous: 30
+  block50:
+    needs: block40
+    uses: ./.github/workflows/qa50-block.yml
+    with:
+      first: 41
+      last: 50
+      previous: 40

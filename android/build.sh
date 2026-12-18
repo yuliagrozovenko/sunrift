@@ -21,6 +21,8 @@ keytool -genkeypair -keystore "$work/local.p12" -storetype PKCS12 \
   -storepass:env TEST_PASS -keypass:env TEST_PASS -alias local -dname CN=Sunrift-Test-Only \
   -validity 365 -keyalg RSA -keysize 2048 >/dev/null
 base=ru.yuliagrozovenko.sunrift
+code=$(node --input-type=commonjs -p 'require("./promo/rustore/listing.ru.json").versionCodeCandidate')
+version=$(node --input-type=commonjs -p 'require("./package.json").version')
 for variant in unsigned preview demo; do
   mode=rustore
   app="$base"
@@ -48,7 +50,7 @@ for variant in unsigned preview demo; do
   unzip -p "$file" assets/index.html | cmp - "dist/android/$mode/index.html"
   unzip -p "$file" classes.dex | cmp - "$work/dex/classes.dex"
   aapt dump badging "$file" > "$work/summary"
-  grep -F "package: name='$app' versionCode='1'" "$work/summary"
+  grep -F "package: name='$app' versionCode='$code' versionName='$version'" "$work/summary"
   grep -Fx "sdkVersion:'26'" "$work/summary"
   grep -Fx "targetSdkVersion:'36'" "$work/summary"
   grep -F "launchable-activity: name='$base.GameActivity'" "$work/summary"

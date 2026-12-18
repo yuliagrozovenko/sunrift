@@ -543,35 +543,61 @@ export async function session(options) {
         : ''
     show(
       options.title,
-      button('play', started ? 'Продолжить' : 'К игре', 'primary') +
+      `<p class="camp-location">Арена ${api.data.level} · ${chapters[chapter(api.data.level)].name}</p>` +
+        '<div class="camp-actions">' +
+        button('play', started ? 'Продолжить бой' : 'К заставке', 'primary') +
+        '<div class="camp-pair">' +
         button('guide', 'Журнал арены') +
-        button('sortie', 'Короткая вылазка', 'sortie-link') +
         button('map', options.map) +
-        button('restart', 'Начать заново') +
+        '</div>' +
+        '<div class="camp-pair">' +
+        button('sortie', 'Короткая вылазка') +
         button('shop', sdk.web ? 'Профиль и кристаллы' : options.shop) +
+        '</div></div>' +
+        '<div class="camp-settings">' +
         button('help', 'Как играть') +
+        '<div class="camp-pair">' +
         button('sound', api.data.sound ? 'Звук включён' : 'Звук выключен') +
         button('mix', 'Музыка и эффекты') +
-        `<p id="who"></p>${auth}<p role="status">${message}</p>`,
+        '</div>' +
+        button('restart', 'Начать арену заново', 'camp-restart') +
+        `</div><p id="who"></p>${auth}<p role="status">${message}</p>`,
       {
         play: resume,
         guide: guideFromMenu,
         sortie: chooseKit,
         map: () => stages(),
-        restart: () => load(),
+        restart: () => {
+          if (!started && !api.data.run) return load()
+          const stay = () => {
+            menu()
+            focusAction('restart')
+          }
+          show(
+            'Начать арену заново?',
+            '<p>Бой начнётся с первой волны. Звёзды, знаки и осколки сохранятся.</p>' +
+              button('stay', 'Остаться в меню', 'primary') +
+              button('again', 'Начать заново'),
+            { stay, again: () => load() },
+            stay
+          )
+          focusAction('stay')
+        },
         shop: () => shop(),
         sound: () => {
           mute()
           menu()
+          focusAction('sound')
         },
         mix: () => soundSettings(),
-        help: () =>
-          show(
-            'Как играть',
-            options.help + button('back', 'Понятно', 'primary'),
-            { back: () => menu() },
-            () => menu()
-          ),
+        help: () => {
+          const back = () => {
+            menu()
+            focusAction('help')
+          }
+          show('Как играть', options.help + button('back', 'В меню', 'primary'), { back }, back)
+          modal.querySelector('.field-manual')?.focus({ preventScroll: true })
+        },
         profile: () => outside(async () => ((await sdk.profile()) ? '' : 'Имя недоступно'), menu),
         login: () =>
           outside(

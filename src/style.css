@@ -1003,3 +1003,86 @@ dialog:has(#chapterJump) {
     font-size: 14px;
   }
 }
+
+/* Разделяем действия боя и настройки, не меняя сигнальные цвета арены. */
+#modal:has(.camp-actions),
+#modal:has(.field-manual) {
+  width: min(94vw, 480px);
+}
+#modal:has(.camp-actions) h2 {
+  margin-bottom: 4px;
+}
+#modal .camp-location {
+  font-size: 14px;
+  color: #edcf98;
+  margin: 0 0 16px;
+}
+.camp-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.camp-actions,
+.camp-settings {
+  display: grid;
+  gap: 8px;
+}
+.camp-actions button,
+.camp-settings button {
+  margin: 0;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.camp-settings {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+#modal .camp-restart {
+  background: transparent;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#modal:has(.camp-actions) #who {
+  font-size: 14px;
+  color: #e0c7b5;
+  margin-bottom: 0;
+}
+.field-manual {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.field-manual dl {
+  margin: 16px 0;
+}
+.field-manual dt {
+  color: #ffd780;
+  margin-top: 12px;
+}
+.field-manual dd {
+  margin: 4px 0 0;
+  line-height: 1.45;
+}
+.field-manual details {
+  border-top: 1px solid var(--line);
+  padding: 0 4px;
+}
+.field-manual summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  padding: 12px 0;
+}
+.field-manual summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+#modal .field-manual details p {
+  margin: 0 0 12px;
+}
+@media (max-width: 350px) {
+  .camp-pair {
+    grid-template-columns: 1fr;
+  }
+}

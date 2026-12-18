@@ -371,7 +371,10 @@ def check_apk(file):
     manifest = command('aapt', 'dump', 'badging', file)
     require(f'Signer #1 certificate SHA-256 digest: {fingerprint}' in signer and
             not re.search(r'Sunrift-Test-Only|Android Debug|Signer #2', signer, re.I), 'чужая или тестовая подпись')
-    require("package: name='ru.yuliagrozovenko.sunrift' versionCode='1' versionName='1.0.0'" in manifest
+    code = json.loads((ROOT / 'promo/rustore/listing.ru.json').read_text(encoding='utf-8'))['versionCodeCandidate']
+    version = json.loads((ROOT / 'package.json').read_text(encoding='utf-8'))['version']
+    require(type(code) is int and code > 0 and re.fullmatch(r'\d+\.\d+\.\d+', version), 'некорректная версия кандидата')
+    require(f"package: name='ru.yuliagrozovenko.sunrift' versionCode='{code}' versionName='{version}'" in manifest
             and "sdkVersion:'26'" in manifest and "targetSdkVersion:'36'" in manifest
             and 'uses-permission' not in manifest and 'application-debuggable' not in manifest, 'неверный пакет или разрешения')
     with ZipFile(EXPORT / 'rustore/sunrift-unsigned.apk') as expected, ZipFile(file) as signed:

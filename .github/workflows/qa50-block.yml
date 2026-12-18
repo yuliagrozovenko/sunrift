@@ -1,0 +1,91 @@
+name: Ten sequential Sunrift passes
+on:
+  workflow_call:
+    inputs:
+      first: {type: number, required: true}
+      last: {type: number, required: true}
+      previous: {type: number, required: true}
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    env:
+      CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+      FIRST: ${{ inputs.first }}
+      LAST: ${{ inputs.last }}
+      CHROMIUM: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.CANDIDATE }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: JDK 21, Android 36 and media tools
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test -x "$JAVA_HOME_21_X64/bin/javac"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK missing}}"
+          tools=''
+          for bin in "$sdk/cmdline-tools/latest/bin" "$sdk"/cmdline-tools/*/bin; do
+            if test -x "$bin/sdkmanager"; then tools="$bin"; break; fi
+          done
+          test -n "$tools"
+          "$tools/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "$sdk/build-tools/36.0.0" >> "$GITHUB_PATH"
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update; sudo apt-get install -y --no-install-recommends ffmpeg; fi
+          npm ci
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: sunrift-qa50-media-${{ github.run_id }}
+          path: ${{ runner.temp }}/qa50-media/
+      - if: inputs.previous > 0
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: sunrift-qa50-passed-${{ inputs.previous }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/qa50-journal/
+      - name: Run every gate for each numbered pass
+        run: |
+          set -euo pipefail
+          python3 scripts/test_qa_series.py
+          bash scripts/qa-media.sh restore "$RUNNER_TEMP/qa50-media" "$CANDIDATE"
+          python3 -u scripts/qa-series.py --first "$FIRST" --last "$LAST" --commit "$CANDIDATE" --journal "$RUNNER_TEMP/qa50-journal"
+      - name: Carry exact cumulative journal into the next block
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sunrift-qa50-passed-${{ inputs.last }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/qa50-journal/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+      - name: Retain partial diagnostics, not a passed block
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sunrift-qa50-failed-${{ inputs.first }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qa50-journal/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Retain clean publication files and unsigned candidate only
+        if: inputs.last == 50 && success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sunrift-qa50-publication-unsigned-${{ github.run_id }}
+          path: |
+            dist/Sunrift-publication-draft.zip
+            dist/Sunrift-publication-draft.zip.sha256
+            dist/Sunrift-upload-files.zip
+            dist/Sunrift-upload-files.zip.sha256
+            dist/rustore/sunrift-unsigned.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
