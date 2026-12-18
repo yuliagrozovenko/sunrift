@@ -2,6 +2,7 @@
 *.webp binary
 *.png binary
 *.jpg binary
+*.mp4 binary
 *.zip binary
 release/Sunrift.html binary
 release/** linguist-generated=true
