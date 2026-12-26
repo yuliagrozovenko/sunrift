@@ -103,8 +103,10 @@ def matches(base, pattern):
         if mask.endswith('.*'):
             return name.startswith(mask[:-1]) and len(name) > len(mask) - 1
         return mask == '*' or mask == name
-    return sorted(f for f in folder.iterdir() if not f.name.startswith('.') and accepted(f.name) and not f.is_symlink()
-                  and f.is_file() and f.stat().st_size)
+    # Compare actual filenames, independent of Path's host-specific collation.
+    files = (f for f in folder.iterdir() if not f.name.startswith('.') and accepted(f.name)
+             and not f.is_symlink() and f.is_file() and f.stat().st_size)
+    return sorted(files, key=lambda f: f.name)
 
 
 def preflight(base):
