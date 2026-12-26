@@ -9,6 +9,7 @@ import { fresh } from '../src/campaign.js'
 // Учебный профиль открывает нужную арену, управление идёт через обычные клавиши.
 const out = process.env.PROMO_DIR || 'promo'
 const video = process.argv.includes('--video')
+const silent = process.argv.includes('--silent')
 const social = process.argv.includes('--social')
 const portrait = process.argv.includes('--portrait')
 const bytes = await readFile('release/Sunrift.html')
@@ -98,10 +99,10 @@ async function shots(level, mobile, plan) {
 
 async function record() {
   const music = 'release/screens/score-samples/sunrift-arena-500.wav'
-  await readFile(music)
+  if (!silent) await readFile(music)
   const page = await open(500, portrait, true)
   const encoder = spawn(
-    'ffmpeg',
+    process.env.FFMPEG || 'ffmpeg',
     [
       '-nostdin',
       '-loglevel',
@@ -115,16 +116,12 @@ async function record() {
       'mjpeg',
       '-i',
       'pipe:0',
-      '-i',
-      music,
+      ...(silent ? ['-an'] : ['-i', music]),
       '-t',
       '6',
-      '-af',
-      'afade=t=in:d=0.12,afade=t=out:st=5.65:d=0.35',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '96k',
+      ...(silent
+        ? []
+        : ['-af', 'afade=t=in:d=0.12,afade=t=out:st=5.65:d=0.35', '-c:a', 'aac', '-b:a', '96k']),
       '-c:v',
       'libx264',
       '-threads',

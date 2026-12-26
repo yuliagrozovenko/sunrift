@@ -1,5 +1,7 @@
 # Солнечный разлом
 
+[Играть на XsenPlay](https://sunrift.xsenplay.ru/) · [Сохранения, проверки и ролик без звука](docs/XSENPLAY.md)
+
 **500 арен · 27 глав · Three.js и WebGL 2** · Версия 1.1.1 · локальная сборка
 
 [Автономный HTML](release/Sunrift.html) · [Сборки](release/) · [Разработка](#разработка) · [Карточка и публикация](docs/PUBLISHING.md) · [Исторический аудит 1.0.0](docs/AUDIT.md)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
-import { resolve, dirname } from 'node:path'
+import { resolve, dirname, sep } from 'node:path'
 
 const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean)
 const manifest = JSON.parse(await readFile('package.json', 'utf8'))
@@ -25,7 +25,7 @@ for (const file of guides) {
     const location = resolve(dirname(file), path)
     assert.ok(
       !path.startsWith('/') &&
-        files.some((p) => resolve(p) === location || resolve(p).startsWith(location + '/')),
+        files.some((p) => resolve(p) === location || resolve(p).startsWith(location + sep)),
       file + ' → ' + target
     )
     await stat(location)

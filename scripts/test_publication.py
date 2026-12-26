@@ -1,7 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import publication as pub
 
@@ -63,7 +63,10 @@ class Publication(unittest.TestCase):
             with self.subTest(name=name):
                 with ZipFile(path, 'w') as archive:
                     archive.writestr('index.html', '<h1>Sunrift</h1>')
-                    archive.writestr(name, 'not a client asset')
+                    # Keep the exact fixture path even on Windows.
+                    info = ZipInfo()
+                    info.filename = name
+                    archive.writestr(info, 'not a client asset')
                 with self.assertRaises(ValueError):
                     pub.check_zip(path)
 
