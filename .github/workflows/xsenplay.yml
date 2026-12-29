@@ -209,6 +209,9 @@ jobs:
                               'Unexpected main candidate')
                       require(sorted(z.namelist()) == sorted([*m['files'], 'candidate.json'])
                               and set(m['files']) == {'site.zip', 'vk.zip', 'web.zip', 'yandex.zip'}, 'Unexpected channels')
+                      if m.get('server_compatible') is not True:
+                          print('No release-compatible server contract. Use the full workflow and its publication gate.')
+                          return
                       for name, expected in m['files'].items():
                           require(z.getinfo(name).file_size <= 100*1024**2 and digest(z.open(name)) == expected, 'Channel checksum')
                       dest = pathlib.Path(env['RUNNER_TEMP'])/'reuse'
