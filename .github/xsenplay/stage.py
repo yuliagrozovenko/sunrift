@@ -31,7 +31,9 @@ def source(event):
     check(os.environ['GITHUB_REPOSITORY'] == CONFIG['repo'], 'Repository mismatch')
     check(sha == os.environ['GITHUB_SHA'] and re.fullmatch('[0-9a-f]{40}', sha), 'Checkout mismatch')
     tag = None
-    if event == 'release' or (event == 'workflow_dispatch' and os.environ.get('XSP_MODE') == 'publish'):
+    # A successful main candidate can be reused for a subsequent publication.
+    if (event == 'release' or (event == 'push' and os.environ.get('GITHUB_REF') == 'refs/heads/main')
+            or (event == 'workflow_dispatch' and os.environ.get('XSP_MODE') == 'publish')):
         for part, expected in {'server': '1662cadc969e497023800e8ee326ee2c0380bf3d'}.items():
             check(git('rev-parse', 'HEAD:' + part) == expected, 'Server contract changed, review before deployment')
     if os.environ['GITHUB_REF_TYPE'] == 'tag':
