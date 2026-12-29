@@ -630,6 +630,12 @@ export async function session(options) {
             ? 'Облачный прогресс недоступен. Игра идёт без синхронизации.'
             : who
   }
+  // Не снимаем паузу SDK, меню или рекламы при возврате из истории.
+  window.addEventListener('pagehide', () => hold('page', true))
+  window.addEventListener('pageshow', () => {
+    hold('visibility', document.hidden)
+    hold('page', false)
+  })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && active && !options.immediate) menu()
     hold('visibility', document.hidden)
@@ -643,10 +649,6 @@ export async function session(options) {
   }
   document.addEventListener('pointerdown', audioUnlock, true)
   document.addEventListener('click', audioUnlock, true)
-  window.addEventListener('pagehide', () => {
-    if (store) audio.sync(false, api.data)
-  })
-  window.addEventListener('pageshow', sync)
   addEventListener('keydown', (e) => {
     audioUnlock(e)
     // Иначе автоповтор Escape закроет только что открытую паузу
