@@ -37,6 +37,9 @@ export default defineConfig(({ mode }) => ({
     {
       name: 'yandex-sdk',
       transformIndexHtml(html) {
+        if (mode === 'production' || mode === 'site') {
+          html = html.replace('<head>', '<head>\n    <meta name="format-detection" content="telephone=no" />')
+        }
         if (mode === 'production') {
           const preview = `
     <meta property="og:title" content="Солнечный разлом" />
