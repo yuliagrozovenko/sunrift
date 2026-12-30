@@ -37,6 +37,15 @@ export default defineConfig(({ mode }) => ({
     {
       name: 'yandex-sdk',
       transformIndexHtml(html) {
+        if (mode === 'production') {
+          const preview = `
+    <meta property="og:title" content="Солнечный разлом" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ru_RU" />
+    <meta property="og:description" content="Сражайтесь со стражами солнечного храма. Укрывайтесь за колоннами и выдержите все волны на арене." />
+    <meta name="description" content="Сражайтесь со стражами солнечного храма. Укрывайтесь за колоннами и выдержите все волны на арене." />`
+          html = html.replace('</head>', preview + '\n  </head>')
+        }
         return html.replace(
           '<!-- platform -->',
           mode.startsWith('yandex') ? '<script src="/sdk.js"></script>' : ''
